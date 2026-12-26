@@ -1,0 +1,1 @@
+Run scripts/core.sh before building. Keep ROMs, saves, credentials and signing material out of Git. Serialize core calls on one worker. Preserve previous save generations and verify restores before activation. Record tests and gaps in docs/STATUS.md.

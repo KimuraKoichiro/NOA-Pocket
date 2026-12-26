@@ -1,0 +1,12 @@
+.gradle/
+.kotlin/
+build/
+.cxx/
+dist/
+local.properties
+*.jks
+*.keystore
+*.gba
+*.sav
+*.srm
+vendor/

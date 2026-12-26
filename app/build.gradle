@@ -1,0 +1,28 @@
+plugins {
+ id 'com.android.application' version '8.11.2'
+ id 'org.jetbrains.kotlin.android' version '2.2.21'
+ id 'org.jetbrains.kotlin.plugin.compose' version '2.2.21'
+}
+android {
+ namespace 'io.noa.pocket'
+ compileSdk 36
+ ndkVersion '27.3.13750724'
+ defaultConfig {
+  applicationId 'io.noa.pocket'
+  minSdk 34
+  targetSdk 36
+  versionCode 1
+  versionName '0.1.0'
+  externalNativeBuild { cmake { arguments '-DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON' } }
+ }
+ splits { abi { enable true; reset(); include 'arm64-v8a','x86_64'; universalApk true } }
+ externalNativeBuild { cmake { path 'src/main/cpp/CMakeLists.txt'; version '3.22.1' } }
+ buildFeatures { compose true; buildConfig true }
+ compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+}
+dependencies {
+ implementation 'androidx.activity:activity-compose:1.10.1'
+ implementation 'androidx.compose.material3:material3:1.3.2'
+ implementation 'androidx.documentfile:documentfile:1.0.1'
+ testImplementation 'junit:junit:4.13.2'
+}
