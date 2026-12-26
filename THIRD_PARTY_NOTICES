@@ -1,0 +1,23 @@
+NOA Pocket 0.1.0
+Original source under Mozilla Public License 2.0, see LICENSE.
+https://github.com/KimuraKoichiro/NOA-Pocket
+
+mGBA 0.10.5, copyright Jeffrey Pfau and contributors. MPL 2.0.
+Exact upstream source including notices, unmodified:
+https://github.com/mgba-emu/mgba/tree/26b7884bc25a5933960f3cdcd98bac1ae14d42e2
+The GBA core includes the following libraries.
+* blip_buf 1.1.0, copyright 2003-2009 Shay Green, LGPL 2.1 or later.
+  Source in src/third-party/blip_buf and include/mgba/core/blip_buf.h.
+  Redistribution includes permission to modify for personal use and
+  reverse-engineer for debugging changes. See assets/LGPL-2.1.
+  To relink, run scripts/core.sh, replace the sources under vendor/mgba,
+  and run ./gradlew clean assembleDebug without rerunning the pin check.
+* inih, copyright 2009 Ben Hoyt, BSD-3-Clause. See assets/inih.txt.
+
+Kotlin (JetBrains), kotlinx.coroutines, AndroidX including Compose,
+Material 3 and DocumentFile (Android Open Source Project), Apache 2.0.
+See assets/Apache-2.0 and bundled META-INF notices.
+Google Play services auth and dependencies, Google LLC, Android SDK terms
+https://developer.android.com/studio/terms
+https://developers.google.com/terms
+Tooling and test-only components are not linked into the application.

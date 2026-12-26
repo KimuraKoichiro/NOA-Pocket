@@ -34,6 +34,8 @@ import java.util.Locale
 class MainActivity:ComponentActivity(),InputManager.InputDeviceListener {
     private val lib by lazy{Library(filesDir)}
     private val engine=Engine{t->ui{busy=false;message(t.message?:t.toString());if(page==6)menu()}}
+    private var release by mutableStateOf<Release?>(null)
+    private var downloadPercent by mutableIntStateOf(0)
     private var busy by mutableStateOf(true)
     private var pages by mutableStateOf(listOf(1))
     private val page get()=pages.last()
@@ -42,6 +44,9 @@ class MainActivity:ComponentActivity(),InputManager.InputDeviceListener {
     private var global by mutableStateOf<Options>(emptyMap())
     private val prefs get()=global+selected?.info.orEmpty()
     private var running by mutableStateOf(false)
+    private var recording by mutableStateOf(false)
+    private val captures get()=filesDir.resolve("captures")
+    private var recordingFile:File?=null
     private var fast by mutableStateOf(false)
     private var confirm by mutableStateOf<Pair<String,()->Unit>?>(null)
     private var proposal by mutableStateOf<Vault?>(null)
@@ -149,11 +154,13 @@ class MainActivity:ComponentActivity(),InputManager.InputDeviceListener {
     }
     private fun quit()=work{
         engine.close()
-        refresh{running=false;pages=listOf(1,3)}
+        refresh{recording=false;running=false;pages=listOf(1,3)}
     }
     private fun toggle(){fast=!fast;engine.turbo=fast}
     private val keymap=listOf(96,97,109,108,22,21,19,20,103,102,110,99)
-    override fun dispatchKeyEvent(e:KeyEvent):Boolean{
+    override fun onKeyDown(keyCode:Int,event:KeyEvent)=controller(event)||super.onKeyDown(keyCode,event)
+    override fun onKeyUp(keyCode:Int,event:KeyEvent)=controller(event)||super.onKeyUp(keyCode,event)
+    private fun controller(e:KeyEvent):Boolean{
         val key="key.${e.device?.descriptor}.${e.keyCode}"
         if(learn>=0&&e.action==0){set(key,learn.toString());learn=-1;return true}
         if(page==6){
@@ -164,7 +171,7 @@ class MainActivity:ComponentActivity(),InputManager.InputDeviceListener {
                 return true
             }
         }
-        return super.dispatchKeyEvent(e)
+        return false
     }
     override fun dispatchGenericMotionEvent(e:MotionEvent):Boolean{
         if(page==6&&e.isFromSource(InputDevice.SOURCE_JOYSTICK)){
@@ -256,6 +263,7 @@ class MainActivity:ComponentActivity(),InputManager.InputDeviceListener {
                 when(output){
                     "backup"->lib.pack(it)
                     "png"->it.write(engine.png())
+                    "movie"->recordingFile!!.inputStream().use{source->source.copyTo(it)}
                     else->it.write(selected!!.current.read().also{b->require(b.isNotEmpty())})
                 }
             }
@@ -376,6 +384,7 @@ class MainActivity:ComponentActivity(),InputManager.InputDeviceListener {
                     Text(stats,color=Color.White,modifier=Modifier.background(Color.Black))
                 }
             }
+            if(recording)Text("● REC",color=Color.Red)
             if(!selected?.info?.get("trial").isNullOrBlank())Text(l("仮更新中","Trial"),color=Color.Black)
             Box(Modifier.weight(1f)){Controls()}
         }
@@ -411,12 +420,14 @@ class MainActivity:ComponentActivity(),InputManager.InputDeviceListener {
                 if(!running)flag("dev",l("開発者モード","Developer mode"))
                 if(global["dev"]=="1"&&running)links(29,30,31,32)
             }
+            25->Capture()
+            36->Cloud()
             33->{
                 load(pages,{lib.root.walk().filter{it.isFile}.groupBy{it.extension}.mapValues{e->e.value.sumOf{it.length()}}}){
                     Text(lib.root.path)
                     it.forEach{(k,v)->Text("${k.ifBlank{"Data"}}   ·   $v B")}
                 }
-                links(34)
+                links(25,34,36)
                 Action(title(35)){choose("backup")}
                 load(Unit,{lib.previous()}){prev->if(prev!=null)Action(l("復元前に戻す","Undo restore")){ask(prev.name){work{lib.activate(prev);refresh(null){home()}}}}}
                 games.filter{it.info["hidden"]=="1"}.forEach{hidden->Action("+ "+hidden.title){work{hidden.change("hidden" to "0");refresh()}}}
@@ -442,7 +453,7 @@ class MainActivity:ComponentActivity(),InputManager.InputDeviceListener {
                 links(39)
             }
             39->{
-                links(43,9,17,19,15)
+                links(43,9,17,19,15,36)
                 Action(l("ライブラリへ","Open library")){set("setup","1");home()}
             }
             40,41->{
@@ -453,6 +464,21 @@ class MainActivity:ComponentActivity(),InputManager.InputDeviceListener {
                 }
             }
             42->{
+                Action(l("更新を確認","Check for updates")){work{
+                    val result=latest()
+                    ui{release=result;if(result==null)message(l("最新版です","Up to date"))}
+                }}
+                release?.let{r->
+                    Text(r.apk+"\n"+r.notes)
+                    Text("$downloadPercent %")
+                    Action(l("検証してインストール","Verify & install")){work{
+                        val path=download(r){pct->ui{downloadPercent=pct}}
+                        val uri=androidx.core.content.FileProvider.getUriForFile(this,"$packageName.files",path)
+                        ui{ask("SHA-256 ✓  ·  ${r.apk}"){
+                            startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(uri,"application/vnd.android.package-archive").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
+                        }}
+                    }}
+                }
                 Text("NOA Pocket "+BuildConfig.VERSION_NAME)
                 Action("GitHub Releases"){startActivity(Intent(Intent.ACTION_VIEW,Uri.parse("https://github.com/KimuraKoichiro/NOA-Pocket/releases")))}
             }
@@ -557,10 +583,6 @@ class MainActivity:ComponentActivity(),InputManager.InputDeviceListener {
                         refresh{back()}
                     }}
                 }
-            }
-            25->{
-                load(Unit,{engine.png()}){Image(BitmapFactory.decodeByteArray(it,0,it.size).asImageBitmap(),null,Modifier.fillMaxWidth().aspectRatio(1.5f))}
-                Action("PNG"){send("png","NOA-${stamp()}.png")}
             }
             26,27,29,30,32->Tools(g)
             31->load(v.dir,{v.meta}){info->info.forEach{(k,x)->Text("$k   ·   $x")};Text("mGBA "+engine.core.version())}
@@ -714,5 +736,104 @@ class MainActivity:ComponentActivity(),InputManager.InputDeviceListener {
                 Action(l("再開","Resume")){resumeGame()}
             }
         }
+    }
+    private var drive by mutableStateOf<Drive?>(null)
+    private var remote by mutableStateOf(listOf<CloudFile>())
+    private val client by lazy{com.google.android.gms.auth.api.identity.Identity.getAuthorizationClient(this)}
+    private val consent=registerForActivityResult(StartIntentSenderForResult()){result->
+        if(result.resultCode==RESULT_OK)runCatching{connected(client.getAuthorizationResultFromIntent(result.data).accessToken)}.onFailure{message(it.toString())}
+    }
+    private fun connected(token:String?){
+        if(token==null)return
+        val d=Drive(token);drive=d;reload(d)
+    }
+    private fun reload(d:Drive)=work{
+        val files=try{d.list()}catch(e:IOException){Thread.sleep(600);d.list()}
+        ui{remote=files}
+    }
+    private fun authorize(){
+        val scope=com.google.android.gms.common.api.Scope("https://www.googleapis.com/auth/drive.appdata")
+        val request=com.google.android.gms.auth.api.identity.AuthorizationRequest.builder().setRequestedScopes(listOf(scope)).build()
+        client.authorize(request).addOnSuccessListener{result->
+            if(result.hasResolution())consent.launch(androidx.activity.result.IntentSenderRequest.Builder(result.pendingIntent!!).build())
+            else connected(result.accessToken)
+        }.addOnFailureListener{message(it.toString())}
+    }
+    private fun share(file:File){
+        val uri=androidx.core.content.FileProvider.getUriForFile(this,"$packageName.files",file)
+        val intent=Intent(Intent.ACTION_SEND).setType(if(file.extension=="png")"image/png" else "video/mp4")
+            .putExtra(Intent.EXTRA_STREAM,uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        startActivity(Intent.createChooser(intent,file.name))
+    }
+    @Composable private fun Capture(){
+        if(running){
+            load(Unit,{engine.png()}){Image(BitmapFactory.decodeByteArray(it,0,it.size).asImageBitmap(),null,Modifier.fillMaxWidth().aspectRatio(1.5f))}
+            Action("PNG"){send("png","NOA-${stamp()}.png")}
+            Action(l("画像を共有","Share image")){work{
+                val file=captures.resolve("NOA-${stamp()}.png");file.publish(engine.png());ui{share(file)}
+            }}
+            if(!recording){
+                flag("mic",l("ゲーム音声を録音","Record game audio"),true)
+                Action("● MP4"){work{
+                    captures.mkdirs()
+                    val file=captures.resolve("NOA-${stamp()}.mp4")
+                    recordingFile=file
+                    engine.recorder=Recorder(file,prefs["mic"]!="0",engine.error)
+                    ui{recording=true;resumeGame()}
+                }}
+            }else Action("■ MP4"){work{try{engine.stopRecording()}finally{ui{recording=false}}}}
+        }
+        if(!recording)load(busy,{captures.listFiles().orEmpty().sortedByDescending{it.name}}){files->
+            files.forEach{file->
+                Text(file.name)
+                Row{
+                    TextButton({share(file)}){Text(l("共有","Share"))}
+                    TextButton({recordingFile=file;send("movie",file.name)}){Text(l("書き出す","Export"))}
+                    TextButton({ask(file.name){work{check(file.delete())}}}){Text(l("削除","Delete"))}
+                }
+            }
+        }
+    }
+    @Composable private fun Cloud(){
+        val d=drive
+        if(d==null){
+            Text(l("Google Play 開発者サービスと登録済みの署名が必要です。","Requires Play services and an OAuth-registered signing certificate."))
+            Action("Google Drive"){authorize()}
+            return
+        }
+        Action(l("再取得","Refresh")){reload(d)}
+        Action(l("全体バックアップ","Full backup")){work{
+            val zip=File.createTempFile("noa",".zip",cacheDir)
+            lib.pack(zip.outputStream())
+            ui{ask(l("ROM・セーブ・設定・履歴をDriveに送信しますか？","Upload ROMs, saves, settings and history to Drive?")+" ${zip.length()} B"){
+                work{try{d.upload(zip,"NOA-${stamp()}.zip");val list=d.list();ui{remote=list}}finally{zip.delete()}}
+            }}
+        }}
+        games.filter{it.info["hidden"]!="1"}.forEach{g->
+            Action("↑ "+g.title+" · .sav"){work{
+                val data=g.current.read();require(data.isNotEmpty())
+                val name=g.current.meta.getValue("sha")+"-"+data.sha()+".sav"
+                if(remote.none{it.name==name}){
+                    val file=File.createTempFile("save",".sav",cacheDir)
+                    try{file.writeBytes(data);d.upload(file,name)}finally{file.delete()}
+                }
+                val list=d.list();ui{remote=list}
+            }}
+        }
+        remote.forEach{item->
+            if(item.name.endsWith(".zip"))Action("↓ ${item.name} · ${item.bytes} B"){
+                work{val dest=d.get(item,lib::stage);ui{pending=dest;go(35)}}
+            }
+            if(item.name.endsWith(".sav"))Action("↓ "+item.name.take(12)+" · "+item.name.takeLast(14)){
+                work{
+                    val g=games.first{it.current.meta["sha"]==item.name.substringBefore("-")}
+                    val data=d.get(item){it.readNBytes(131073)}
+                    check(validSize(data.size)&&item.name.endsWith("-"+data.sha()+".sav"))
+                    ui{selected=g;pages=listOf(1,3)}
+                    resolve(g,listOf(("Drive · "+g.title) to data))
+                }
+            }
+        }
+        Action(l("連携解除","Revoke access")){work{d.revoke();ui{drive=null;remote=emptyList()}}}
     }
 }

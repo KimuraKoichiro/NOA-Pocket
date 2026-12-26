@@ -77,6 +77,12 @@ class Engine(val error:(Throwable)->Unit){
     @Volatile var frames=0L
     @Volatile var speedText=""
     val frozen=mutableMapOf<Int,Pair<Int,Int>>()
+    var recorder:Recorder?=null
+    fun stopRecording(){
+        val r=recorder
+        recorder=null
+        r?.finish()
+    }
     private var audio:Sound?=null
     private val pixels=IntArray(38400)
     private val pcm=ShortArray(4096)
@@ -131,12 +137,13 @@ class Engine(val error:(Throwable)->Unit){
         val o=options
         val speed=if(turbo)o["speed"]?.toFloatOrNull()?:2f else 1f
         val skip=max(o["skip"]?.toIntOrNull()?:0,if(o["auto"]!="0")speed.toInt()-1 else 0)
-        val draw=start==0L||frames%(1+skip)==0L
+        val draw=recorder!=null||start==0L||frames%(1+skip)==0L
         frozen.forEach{(k,v)->core.write(handle,k,v.first,v.second)}
         var mask=touch or external
         if(o["fire"]=="1"&&frames/(o["rate"]?.toLongOrNull()?:3)%2==1L)mask=mask and 3.inv()
         val n=core.frame(handle,mask,if(draw)pixels else null,pcm)
         if(draw)screen?.present(pixels)
+        recorder?.frame(pixels,pcm,n)
         if(speed==1f||speed<=2f&&o["fastAudio"] in listOf("1","2")){
             audio?.apply{
                 volume=o["volume"]?.toFloatOrNull()?:.75f
@@ -175,6 +182,7 @@ class Engine(val error:(Throwable)->Unit){
         pause()
         if(handle!=0L){
             save(0)
+            stopRecording()
             core.close(handle);handle=0;game=null;vault=null;frozen.clear()
         }
     }

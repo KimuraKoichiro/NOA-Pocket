@@ -97,7 +97,16 @@ JNIEXPORT void FN(write)(ARGS,jint offset,jint value,jint size){
  if(size<1||size>4||offset<0||offset>0x40000-size)return;
  for(int i=0;i<size;i++)C->busWrite8(C,0x02000000+offset+i,value>>(8*i));
 }
-JNIEXPORT void FN(clear)(ARGS){mCheatDeviceClear(C->cheatDevice(C));}
+JNIEXPORT void FN(clear)(ARGS){
+ struct mCheatDevice* d=C->cheatDevice(C);
+ while(mCheatSetsSize(&d->cheats)){
+  struct mCheatSet* s=*mCheatSetsGetPointer(&d->cheats,0);
+  s->enabled=false;
+  mCheatRefresh(d,s);
+  mCheatRemoveSet(d,s);
+  mCheatSetDeinit(s);
+ }
+}
 JNIEXPORT jboolean FN(cheat)(ARGS,jstring lines,jint type){
  struct mCheatDevice* d=C->cheatDevice(C);
  struct mCheatSet* s=d->createSet(d,"NOA");

@@ -31,7 +31,22 @@ public class Smoke {
   assert c.ram(h)[1]==42;
   assert c.restore(h,state) && c.ram(h)[1]==25;
   assert !c.restore(h,save);
+  assert c.cheat(h,"32000000 001B",1);
+  c.frame(h,0,pix,pcm);
+  c.clear(h);
   c.reset(h);c.close(h);
+  // Write 0x1f to SRAM via STRB, booting without an existing save.
+  rom.putInt(220,0xe3a0040e).putInt(224,0xe5c01000).putInt(228,0xeafffffe);
+  Files.write(p,rom.array());
+  h=c.open(p.toString(),new byte[0]);
+  assert h!=0;
+  for(int i=0;i<5;i++)c.frame(h,0,pix,pcm);
+  byte[] written=c.snapshot(h,false);
+  assert written.length==32768 && written[0]==31;
+  c.close(h);
+  h=c.open(p.toString(),written);
+  assert h!=0 && Arrays.equals(written,c.snapshot(h,false));
+  c.close(h);
   Files.delete(p);
  }
 }
