@@ -1,0 +1,120 @@
+package io.noa.pocket
+
+import android.content.Context
+import android.graphics.*
+import android.os.*
+import android.view.*
+import kotlin.math.*
+
+val shells = listOf("#F1ABBE","#BCC5CF","#41404A","#5184CB","#CA414D","#8575BF","#E8EAED","#86D6C0","#C6A364","#A792D4")
+val labels = listOf("A","B","SELECT","START","▶","◀","▲","▼","R","L","MENU","TURBO")
+
+fun direction(x:Float,y:Float,dead:Float):Int {
+    if(hypot(x,y)<dead)return 0
+    return intArrayOf(16,144,128,160,32,96,64,80)[(atan2(y,x)*4/PI).roundToInt() and 7]
+}
+
+class Pad(context:Context):View(context) {
+    var prefs=mapOf<String,String>()
+    var onKeys:(Int)->Unit={}
+    var onAction:(Int)->Unit={}
+    var onMove:((Int,Float,Float)->Unit)?=null
+    var active=false
+    private val p=Paint(Paint.ANTI_ALIAS_FLAG)
+    private var keys=0
+    private var drag=-1
+    private var dx=0f
+    private var dy=0f
+    private val points=listOf(.86f to .41f,.65f to .54f,.38f to .84f,.61f to .84f,
+        .36f to .47f,.11f to .47f,.235f to .33f,.235f to .61f,.84f to .1f,.16f to .1f,.13f to .84f,.87f to .84f)
+    private val vibrator=context.getSystemService(VibratorManager::class.java).defaultVibrator
+    private var pulse=0L
+    private fun number(key:String,default:Float)=prefs[key]?.toFloatOrNull()?:default
+    private val unit get()=min(width.toFloat(),height*1.16f)
+    private fun rect(i:Int):RectF{
+        val (a,b)=points[i]
+        val x=width*number("x$i",a)
+        val y=height*number("y$i",b)
+        val r=unit*number("size$i",1f)
+        val w=r*when(i){0,1->.094f;in 4..7->.064f;8,9->.13f;else->.098f}
+        val h=when(i){0,1,in 4..7->w;else->r*.052f}
+        return RectF(x-w,y-h,x+w,y+h)
+    }
+    private fun shade(r:RectF,color:Int,round:Float,pressed:Boolean,alpha:Int=255){
+        val d=unit*(if(pressed).004f else .014f)
+        p.shader=null
+        p.color=Color.argb(alpha*2/3,24,19,38)
+        canvasRef!!.drawRoundRect(RectF(r).apply{offset(0f,d)},round,round,p)
+        val hi=Color.valueOf(color)
+        fun mix(k:Float)=Color.rgb((hi.red()*k).coerceAtMost(1f),(hi.green()*k).coerceAtMost(1f),(hi.blue()*k).coerceAtMost(1f))
+        p.shader=LinearGradient(0f,r.top,0f,r.bottom,intArrayOf(mix(1.4f),color,mix(.75f)),floatArrayOf(0f,.22f,1f),Shader.TileMode.CLAMP)
+        p.alpha=alpha
+        canvasRef!!.drawRoundRect(r,round,round,p)
+        p.shader=null
+    }
+    private var canvasRef:Canvas?=null
+    override fun onDraw(c:Canvas){
+        canvasRef=c
+        val base=Color.parseColor(prefs["shell"]?:shells.first())
+        val u=unit
+        shade(RectF(0f,0f,width.toFloat(),height-u*.018f),base,u*.065f,false)
+        shade(RectF(width*.31f,0f,width*.69f,u*.073f),base,u*.015f,false)
+        if(prefs["hide"]!="1"||onMove!=null){
+            val style=prefs["pad"]?:"0"
+            if(style=="2"){
+                val x=width*.235f;val y=height*.47f;val r=u*.18f
+                shade(RectF(x-r,y-r,x+r,y+r),Color.DKGRAY,r,false)
+                val cx=x+dx*r*.45f;val cy=y+dy*r*.45f
+                shade(RectF(cx-r*.6f,cy-r*.6f,cx+r*.6f,cy+r*.6f),0xff575866.toInt(),r,false)
+            }
+            for(i in labels.indices){
+                if(i in 4..7 && style=="2")continue
+                val r=rect(i)
+                val down=keys and (1 shl i)!=0 || i==11&&active
+                if(down)r.offset(0f,u*.01f)
+                val col=if(i==11&&active)0xff08785f.toInt() else Color.parseColor(prefs["color$i"]?:prefs["button"]?:"#343243")
+                val alpha=(255*number("alpha$i",1f)).toInt()
+                if(i==4&&style=="0")shade(RectF(rect(5).centerX(),r.top,r.centerX(),r.bottom),col,0f,false,alpha)
+                shade(r,col,if(i in 4..7&&style=="0")u*.012f else r.height()/2,down,alpha)
+                p.color=Color.WHITE;p.alpha=alpha;p.textAlign=Paint.Align.CENTER;p.isFakeBoldText=true
+                p.textSize=min(r.height()*.44f,r.width()*1.4f/labels[i].length)
+                c.drawText(labels[i],r.centerX(),r.centerY()-(p.ascent()+p.descent())/2,p)
+            }
+        }
+        canvasRef=null
+    }
+    fun release(){keys=0;dx=0f;dy=0f;onKeys(0);invalidate()}
+    override fun onTouchEvent(e:MotionEvent):Boolean{
+        if(onMove!=null){
+            if(e.actionMasked==0)drag=labels.indices.firstOrNull{rect(it).contains(e.x,e.y)}?:-1
+            if(drag>=0&&e.actionMasked==2)onMove!!(drag,(e.x/width).coerceIn(.1f,.9f),(e.y/height).coerceIn(.1f,.9f))
+            return true
+        }
+        if(e.actionMasked==MotionEvent.ACTION_CANCEL){release();return true}
+        if(prefs["hide"]=="1")return false
+        var next=0;dx=0f;dy=0f
+        for(j in 0 until e.pointerCount){
+            if(e.actionMasked in listOf(1,6)&&e.actionIndex==j)continue
+            val x=e.getX(j);val y=e.getY(j)
+            val a=(x-width*.235f)/(unit*.18f);val b=(y-height*.47f)/(unit*.18f)
+            if(prefs["pad"]=="2"&&hypot(a,b)<1.32f){
+                dx=a.coerceIn(-1f,1f);dy=b.coerceIn(-1f,1f)
+                next=next or direction(a,b,number("dead",.2f))
+            }else for(i in labels.indices){
+                if(i in 4..7&&prefs["pad"]=="2")continue
+                val r=rect(i)
+                if(r.contains(x,y)&& (i !in 0..1||hypot(x-r.centerX(),y-r.centerY())<=r.width()/2))next=next or (1 shl i)
+            }
+        }
+        val added=next and keys.inv()
+        keys=next;onKeys(keys and 1023)
+        if(added and 2048!=0)onAction(11)
+        if(added and 1024!=0)onAction(10)
+        val now=SystemClock.elapsedRealtime()
+        if(added!=0&&prefs["buzz"]!="0"&&now-pulse>40){
+            pulse=now
+            vibrator.vibrate(VibrationEffect.createOneShot(number("ms",12f).toLong(),if(vibrator.hasAmplitudeControl())number("power",95f).toInt() else -1))
+        }
+        invalidate();return true
+    }
+}
