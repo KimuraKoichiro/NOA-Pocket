@@ -1,0 +1,5 @@
+600 frames 951.14 ms, samples 963010, pixel ffff0000
+600 frames 423.00 ms, samples 963010, pixel ffff0000
+600 frames 408.03 ms, samples 963010, pixel ffff0000
+600 frames 400.93 ms, samples 963010, pixel ffff0000
+600 frames 541.24 ms, samples 963010, pixel ffff0000

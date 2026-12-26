@@ -1,0 +1,39 @@
+Verifies
+Verified using v1 scheme (JAR signing): false
+Verified using v2 scheme (APK Signature Scheme v2): true
+Verified using v3 scheme (APK Signature Scheme v3): false
+Verified using v3.1 scheme (APK Signature Scheme v3.1): false
+Verified using v4 scheme (APK Signature Scheme v4): false
+Verified for SourceStamp: false
+Number of signers: 1
+Archive:  app/build/outputs/apk/debug/app-arm64-v8a-debug.apk
+    testing: lib/arm64-v8a/libnoa.so   OK
+No errors detected in app/build/outputs/apk/debug/app-arm64-v8a-debug.apk for the 1 file tested.
+Verifies
+Verified using v1 scheme (JAR signing): false
+Verified using v2 scheme (APK Signature Scheme v2): true
+Verified using v3 scheme (APK Signature Scheme v3): false
+Verified using v3.1 scheme (APK Signature Scheme v3.1): false
+Verified using v4 scheme (APK Signature Scheme v4): false
+Verified for SourceStamp: false
+Number of signers: 1
+Archive:  app/build/outputs/apk/debug/app-x86_64-debug.apk
+    testing: lib/x86_64/libnoa.so     OK
+No errors detected in app/build/outputs/apk/debug/app-x86_64-debug.apk for the 1 file tested.
+Verifies
+Verified using v1 scheme (JAR signing): false
+Verified using v2 scheme (APK Signature Scheme v2): true
+Verified using v3 scheme (APK Signature Scheme v3): false
+Verified using v3.1 scheme (APK Signature Scheme v3.1): false
+Verified using v4 scheme (APK Signature Scheme v4): false
+Verified for SourceStamp: false
+Number of signers: 1
+Archive:  app/build/outputs/apk/debug/app-universal-debug.apk
+    testing: lib/arm64-v8a/libnoa.so   OK
+No errors detected in app/build/outputs/apk/debug/app-universal-debug.apk for the 1 file tested.
+Archive:  app/build/outputs/apk/debug/app-universal-debug.apk
+    testing: lib/x86_64/libnoa.so     OK
+No errors detected in app/build/outputs/apk/debug/app-universal-debug.apk for the 1 file tested.
+NOA-Pocket-0.1.0-arm64-v8a.apk: OK
+NOA-Pocket-0.1.0-universal.apk: OK
+NOA-Pocket-0.1.0-x86_64.apk: OK

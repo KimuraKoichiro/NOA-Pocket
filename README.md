@@ -12,3 +12,9 @@ scripts/dist.sh
 ```
 
 The host test generates an original GBA program on demand. Android instrumentation uses a fresh API 34 x86_64 emulator and scripts/screens.sh. Never run the fixture on a personal device. The debug builds are not release-signed. See LICENSE and THIRD_PARTY_NOTICES for licensing and rebuilding.
+
+## Verification
+
+[Japanese instructions](README.ja.md) · [Screen gallery](docs/SCREENS.md) · [Requirements](docs/STATUS.md) · [Test matrix](docs/QA.md) · [Dependency inventory](docs/LICENSES.md)
+
+The Android 14 screenshots use a purpose-built ARM test program that paints an original landscape. The test code is confined to the instrumentation project. The UI smoke test injects screen state and does not certify every transition or device.

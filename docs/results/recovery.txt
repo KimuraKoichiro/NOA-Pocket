@@ -1,0 +1,3 @@
+SRM, deduplication and incompatible type rejection PASS
+Forced JVM termination, recovery and original bytes PASS
+Archive copy failure, recovery and original bytes PASS
