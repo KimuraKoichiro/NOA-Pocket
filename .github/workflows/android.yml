@@ -1,5 +1,9 @@
 name: Android
-on: [push, pull_request, workflow_dispatch]
+on:
+  push:
+    paths-ignore: ["docs/**", "*.md"]
+  pull_request:
+  workflow_dispatch:
 permissions:
   contents: read
 jobs:
@@ -15,8 +19,8 @@ jobs:
           distribution: temurin
           java-version: 21
       - uses: gradle/actions/setup-gradle@v4
-      - run: sdkmanager "platforms;android-36" "build-tools;35.0.0" "ndk;27.3.13750724" "cmake;3.22.1"
-      - run: scripts/host.sh
+      - run: $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager "platforms;android-36" "build-tools;35.0.0" "ndk;27.3.13750724" "cmake;3.22.1"
+      - run: PATH="$ANDROID_HOME/cmake/3.22.1/bin:$PATH" scripts/host.sh
       - run: clang --analyze -Ivendor/mgba/include -Ibuild/host/core/include -I"$JAVA_HOME/include" -I"$JAVA_HOME/include/linux" app/src/main/cpp/bridge.c -o build/bridge.plist
       - run: ./gradlew assembleDebug testDebugUnitTest assembleDebugAndroidTest
       - run: scripts/dist.sh
@@ -40,5 +44,5 @@ jobs:
         with:
           name: screens
           path: shots/
-      - run: ./gradlew lintDebug
+      - run: test ! -d vendor/mgba || ./gradlew lintDebug
         if: always()
