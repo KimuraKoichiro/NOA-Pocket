@@ -47,8 +47,9 @@ class Pad(context:Context):View(context) {
     private val unit get()=min(width.toFloat(),height*1.16f)
     private fun rect(i:Int):RectF{
         val (a,b)=points[i]
-        val x=width*number("x$i",a)
-        val y=height*number("y$i",b)
+        val cross=(prefs["pad"]?:"0")=="0"
+        val x=width*number("x$i",if(cross&&i in 4..5).235f+(if(i==4)1 else -1)*unit*.126f/width else a)
+        val y=height*number("y$i",if(cross&&i in 6..7).47f+(if(i==7)1 else -1)*unit*.126f/height else b)
         val r=unit*number("size$i",1f)
         val w=r*when(i){0,1->.094f;in 4..7->.064f;8,9->.13f;else->.098f}
         val h=when(i){0,1,in 4..7->w;else->r*.052f}
@@ -67,6 +68,15 @@ class Pad(context:Context):View(context) {
         canvasRef!!.drawRoundRect(r,round,round,p)
         p.shader=null
     }
+    private fun ring(c:Canvas,x:Float,y:Float,r:Float){
+        p.color=0x66ffffff
+        c.drawCircle(x,y+unit*.006f,r,p)
+        p.color=0x53221b31
+        c.drawCircle(x,y,r,p)
+        p.color=0x440e0b1a
+        c.drawCircle(x,y,r-unit*.006f,p)
+    }
+    private fun standardCross()=(prefs["pad"]?:"0")=="0"&&(4..7).none{"x$it" in prefs||"y$it" in prefs||"size$it" in prefs}
     private var canvasRef:Canvas?=null
     override fun onDraw(c:Canvas){
         canvasRef=c
@@ -81,9 +91,21 @@ class Pad(context:Context):View(context) {
             }
             p.style=Paint.Style.FILL
         }
-        shade(RectF(width*.31f,0f,width*.69f,u*.073f),base,u*.015f,false)
+        for((a,b) in listOf(.04f to .265f,.27f to .73f,.735f to .96f))
+            shade(RectF(width*a,0f,width*b,u*.056f),base,u*.012f,false)
+        // Perforated speaker and inset power light.
+        for(i in -2..2) for(j in -2..2)if(i*i+j*j<=5){
+            val x=width*.51f+i*u*.021f
+            val y=height*.65f+j*u*.021f
+            p.color=0x70ffffff;c.drawCircle(x,y+u*.003f,u*.006f,p)
+            p.color=0x990c0715.toInt();c.drawCircle(x,y,u*.006f,p)
+        }
+        p.color=0xff35413f.toInt();c.drawCircle(width*.5f,height*.13f,u*.017f,p)
+        p.color=0xff68f5ba.toInt();c.drawCircle(width*.5f,height*.13f,u*.011f,p)
         if(prefs["hide"]!="1"||onMove!=null){
             val style=prefs["pad"]?:"0"
+            val joined=standardCross()
+            if(joined)ring(c,width*.235f,height*.47f,u*.213f)
             if(style=="2"){
                 val x=width*.235f;val y=height*.47f;val r=u*.18f
                 shade(RectF(x-r,y-r,x+r,y+r),Color.DKGRAY,r,false)
@@ -97,11 +119,15 @@ class Pad(context:Context):View(context) {
                 if(down)r.offset(0f,u*.01f)
                 val col=if(i==11&&active)0xff08785f.toInt() else Color.parseColor(prefs["color$i"]?:prefs["button"]?:"#343243")
                 val alpha=(255*number("alpha$i",1f)).toInt()
-                if(i==4&&style=="0")shade(RectF(rect(5).centerX(),r.top,r.centerX(),r.bottom),col,0f,false,alpha)
+                if(i==4&&joined)shade(RectF(rect(6).left,rect(6).centerY(),rect(7).right,rect(7).centerY()),col,0f,false,alpha)
+                if(i<2)ring(c,r.centerX(),r.centerY(),r.width()*.59f)
                 shade(r,col,if(i in 4..7&&style=="0")u*.012f else r.height()/2,down,alpha)
                 p.color=Color.WHITE;p.alpha=alpha;p.textAlign=Paint.Align.CENTER;p.isFakeBoldText=true
                 p.textSize=min(r.height()*.44f,r.width()*1.4f/labels[i].length)
                 c.drawText(labels[i],r.centerX(),r.centerY()-(p.ascent()+p.descent())/2,p)
+                if(i==7&&joined){
+                    p.color=0x660e091a;c.drawCircle(width*.235f,height*.47f,u*.039f,p)
+                }
             }
         }
         canvasRef=null
@@ -123,8 +149,10 @@ class Pad(context:Context):View(context) {
             if(prefs["pad"]=="2"&&hypot(a,b)<1.32f){
                 dx=a.coerceIn(-1f,1f);dy=b.coerceIn(-1f,1f)
                 next=next or direction(a,b,number("dead",.2f))
+            }else if(standardCross()&&hypot(a,b)<=1.18f){
+                next=next or direction(a,b,.22f)
             }else for(i in labels.indices){
-                if(i in 4..7&&prefs["pad"]=="2")continue
+                if(i in 4..7&&(prefs["pad"]=="2"||standardCross()))continue
                 val r=rect(i)
                 if(r.contains(x,y)&& (i !in 0..1||hypot(x-r.centerX(),y-r.centerY())<=r.width()/2))next=next or (1 shl i)
             }

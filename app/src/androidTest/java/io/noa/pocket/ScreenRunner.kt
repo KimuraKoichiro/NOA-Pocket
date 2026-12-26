@@ -18,11 +18,41 @@ class ScreenRunner:Instrumentation(){
             val ctx=targetContext
             val lib=Library(ctx.filesDir)
             check(lib.games().isEmpty()&&!lib.settings.exists())
-            val buf=ByteBuffer.allocate(32768).order(ByteOrder.LITTLE_ENDIAN)
+            val buf=ByteBuffer.allocate(131072).order(ByteOrder.LITTLE_ENDIAN)
             buf.putInt(0xea00002e.toInt()).put(0xb2,0x96.toByte()).put(0xbd,(-0x19-0x96).toByte())
             buf.position(192)
             for(i in intArrayOf(0xe3a00301.toInt(),0xe3a01b01.toInt(),0xe3811003.toInt(),0xe1c010b0.toInt(),
-                0xe3a00406.toInt(),0xe3a0101f.toInt(),0xe1c010b0.toInt(),0xeafffffe.toInt()))buf.putInt(i)
+                0xe3a00406.toInt(),0xe59f1014.toInt(),0xe59f2014.toInt(),
+                0xe4913004.toInt(),0xe4803004.toInt(),0xe2522001.toInt(),0x1afffffb,0xeafffffe.toInt(),
+                0x08000400,19200))buf.putInt(i)
+            // Original mode 3 test scene. ARM copies the ROM framebuffer to VRAM.
+            buf.position(1024)
+            for(y in 0 until 160)for(x in 0 until 240){
+                val delta=x-162
+                val dist=delta*delta+(y-61)*(y-61)
+                val color=when{
+                    y>=107->when{
+                        kotlin.math.abs(delta)<(y-90)/2+(y*73%13)&&(y%5<2)->0xffc789
+                        (x*27+y*11)%83<5&&y%4==0->0x88cad5
+                        y<115->0x6488bd
+                        y<133->0x5365a1
+                        else->0x373977
+                    }
+                    y>103-x/3&&x>195->0x392859
+                    y>70+x/3&&x<110->0x392859
+                    y>99-kotlin.math.abs(x-140)/3+x%5->0x62468c
+                    y>47+kotlin.math.abs(x-74)*2/3->if(x<74)0xa571a3 else 0x80589a
+                    y>65+kotlin.math.abs(x-185)/2->0xab70a4
+                    dist<729->0xffe5a1
+                    y>85->0xffb38c
+                    y>68->0xf69290
+                    y>50->0xe37596
+                    y>32->0xc66097
+                    y>16->0x975497
+                    else->0x724593
+                }
+                buf.putShort((((color shr 19) and 31) or ((color shr 6) and 992) or ((color shl 7) and 31744)).toShort())
+            }
             val game=Game(lib.root.resolve(uid()))
             fun version(i:Int):Vault{
                 val bytes=buf.array().copyOf()
@@ -65,10 +95,35 @@ class ScreenRunner:Instrumentation(){
             for(n in listOf(3,4,5,10,11,12,13,15,16,17,18,19,20,21,22,23,24,26,27,31,37))show(n)
             engine.worker.submit{
                 engine.open(g,v,false);repeat(10){engine.step()};engine.save(1)
+                val png=engine.png()
+                val bitmap=android.graphics.BitmapFactory.decodeByteArray(png,0,png.size)
+                check(bitmap.getPixel(162,61)!=bitmap.getPixel(0,0))
             }.get(20,TimeUnit.SECONDS)
             runOnMainSync{set("running",true)}
             engine.submit{engine.play()}
             show(6)
+            // Send actual pointer events after capture and check the engine input.
+            fun padIn(view:android.view.View):Pad? {
+                if(view is Pad)return view
+                if(view is android.view.ViewGroup)for(i in 0 until view.childCount)padIn(view.getChildAt(i))?.let{return it}
+                return null
+            }
+            runOnMainSync{
+                val pad=checkNotNull(padIn(app.window.decorView))
+                fun press(x:Float,y:Float,code:Int){
+                    val now=android.os.SystemClock.uptimeMillis()
+                    val event=android.view.MotionEvent.obtain(now,now,code,x*pad.width,y*pad.height,0)
+                    pad.dispatchTouchEvent(event)
+                    event.recycle()
+                }
+                press(.86f,.41f,0);check(engine.touch==1)
+                press(.65f,.54f,2);check(engine.touch==2)
+                press(.65f,.54f,1);check(engine.touch==0)
+                repeat(2){
+                    press(.87f,.84f,0);press(.87f,.84f,1)
+                    check(engine.turbo==(it==0))
+                }
+            }
             engine.worker.submit{engine.pause()}.get(10,TimeUnit.SECONDS)
             check(engine.frames>10)
             for(n in listOf(7,14,25,28,29,30,32))show(n)
