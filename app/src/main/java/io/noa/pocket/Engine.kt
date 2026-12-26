@@ -10,17 +10,26 @@ import kotlin.math.*
 
 class Display(context:Context):View(context){
     val image=Bitmap.createBitmap(240,160,Bitmap.Config.ARGB_8888)
-    var filter="0"
+    private val large=Bitmap.createBitmap(480,320,Bitmap.Config.ARGB_8888)
+    private val scaled=IntArray(480*320)
+    private var useScale=false
+    @Volatile var filter="0"
     var lcd="0"
     private val paint=Paint()
     fun present(pixels:IntArray){
-        synchronized(image){image.setPixels(pixels,0,240,0,0,240,160)}
+        val zoom=filter=="2"||filter=="3"
+        if(zoom)scale2x(pixels,scaled,240,160)
+        synchronized(image){
+            useScale=zoom
+            if(zoom)large.setPixels(scaled,0,480,0,0,480,320)
+            else image.setPixels(pixels,0,240,0,0,240,160)
+        }
         postInvalidateOnAnimation()
     }
     override fun onDraw(c:Canvas){
-        paint.isFilterBitmap=filter=="1"
+        paint.isFilterBitmap=filter=="1"||filter=="3"
         paint.alpha=255
-        synchronized(image){c.drawBitmap(image,null,Rect(0,0,width,height),paint)}
+        synchronized(image){c.drawBitmap(if(useScale)large else image,null,Rect(0,0,width,height),paint)}
         if(lcd!="0"){
             paint.color=0x44000000
             for(i in 0..160)c.drawLine(0f,height*i/160f,width.toFloat(),height*i/160f,paint)
@@ -28,7 +37,7 @@ class Display(context:Context):View(context){
         }
     }
 }
-class Sound {
+class Sound(private val low:Boolean) {
     private val output=Executors.newSingleThreadExecutor()
     private val buffers=ArrayBlockingQueue<ShortArray>(4)
     @Volatile private var running=true
@@ -40,8 +49,8 @@ class Sound {
             val track=AudioTrack.Builder()
                 .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_GAME).build())
                 .setAudioFormat(AudioFormat.Builder().setSampleRate(48000).setEncoding(AudioFormat.ENCODING_PCM_16BIT).setChannelMask(AudioFormat.CHANNEL_OUT_STEREO).build())
-                .setBufferSizeInBytes(max(8192,AudioTrack.getMinBufferSize(48000,12,2)))
-                .setPerformanceMode(AudioTrack.PERFORMANCE_MODE_LOW_LATENCY).build()
+                .setBufferSizeInBytes(max(if(low)8192 else 16384,AudioTrack.getMinBufferSize(48000,12,2)))
+                .setPerformanceMode(if(low)AudioTrack.PERFORMANCE_MODE_LOW_LATENCY else AudioTrack.PERFORMANCE_MODE_NONE).build()
             try{
                 track.play()
                 var last=1f to false
@@ -104,14 +113,14 @@ class Engine(val error:(Throwable)->Unit){
             if(state!=null)check(core.restore(h,state))
             core.applyCodes(h,g.info)
         }catch(t:Throwable){core.close(h);throw t}
-        game=g;vault=v;handle=h;frames=0;turbo=false
+        game=g;vault=v;handle=h;frames=0;turbo=false;pixels.fill(0xff000000.toInt())
         lastAuto=stamp();lastSave=stamp()
     }
     fun play(){
         if(handle==0L||start!=0L)return
         start=System.nanoTime()
         next=start;measure=start;measured=frames
-        audio=Sound()
+        audio=Sound(options["low"]!="0")
         schedule(0)
     }
     private fun schedule(delay:Long){
@@ -136,7 +145,9 @@ class Engine(val error:(Throwable)->Unit){
         check(handle!=0L)
         val o=options
         val speed=if(turbo)o["speed"]?.toFloatOrNull()?:2f else 1f
-        val skip=max(o["skip"]?.toIntOrNull()?:0,if(o["auto"]!="0")speed.toInt()-1 else 0)
+        val late=start!=0L&&System.nanoTime()-next>8000000L
+        val adaptive=if(o["auto"]!="0")max(speed.toInt()-1,if(late)1 else 0)else 0
+        val skip=max(o["skip"]?.toIntOrNull()?:0,adaptive)
         val draw=recorder!=null||start==0L||frames%(1+skip)==0L
         frozen.forEach{(k,v)->core.write(handle,k,v.first,v.second)}
         var mask=touch or external

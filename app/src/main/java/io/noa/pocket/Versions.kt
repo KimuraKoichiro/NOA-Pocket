@@ -80,3 +80,14 @@ fun probe(v:Vault,save:ByteArray){
         if(save.isNotEmpty())check(core.snapshot(h,false).size==save.size){"Save size"}
     }finally{core.close(h)}
 }
+
+fun versionFromRule(file:String,rule:String):String?{
+    require(rule.length in 1..128&&rule.split("{version}").size==2)
+    require(rule.split("{game}").size<=2&&rule.split("{revision}").size<=2)
+    val expr=Regex.escape(rule)
+        .replace("{game}","\\E.+?\\Q")
+        .replace("{version}","\\E(?<ver>[0-9]+(?:\\.[0-9]+)*)\\Q")
+        .replace("{revision}","\\E(?<rev>[0-9]+)\\Q")
+    val match=Regex(expr,RegexOption.IGNORE_CASE).matchEntire(file)?:return null
+    return match.groups["ver"]!!.value+if("{revision}" in rule)"_D"+match.groups["rev"]!!.value else ""
+}

@@ -22,6 +22,20 @@ class Pad(context:Context):View(context) {
     var active=false
     private val p=Paint(Paint.ANTI_ALIAS_FLAG)
     private var keys=0
+    private var held=0
+    private val lockPress=Runnable{
+        if(prefs["hold"]=="1"){
+            held=held or (keys and 1023)
+            onKeys(held or (keys and 1023))
+            if(prefs["longBuzz"]=="1")buzz()
+            invalidate()
+        }
+    }
+    override fun onDetachedFromWindow(){
+        removeCallbacks(lockPress)
+        release()
+        super.onDetachedFromWindow()
+    }
     private var drag=-1
     private var dx=0f
     private var dy=0f
@@ -47,7 +61,8 @@ class Pad(context:Context):View(context) {
         canvasRef!!.drawRoundRect(RectF(r).apply{offset(0f,d)},round,round,p)
         val hi=Color.valueOf(color)
         fun mix(k:Float)=Color.rgb((hi.red()*k).coerceAtMost(1f),(hi.green()*k).coerceAtMost(1f),(hi.blue()*k).coerceAtMost(1f))
-        p.shader=LinearGradient(0f,r.top,0f,r.bottom,intArrayOf(mix(1.4f),color,mix(.75f)),floatArrayOf(0f,.22f,1f),Shader.TileMode.CLAMP)
+        val matte=prefs["finish"]=="1"
+        p.shader=LinearGradient(0f,r.top,0f,r.bottom,intArrayOf(mix(if(matte)1.08f else 1.4f),color,mix(if(matte).9f else .75f)),floatArrayOf(0f,.22f,1f),Shader.TileMode.CLAMP)
         p.alpha=alpha
         canvasRef!!.drawRoundRect(r,round,round,p)
         p.shader=null
@@ -58,6 +73,14 @@ class Pad(context:Context):View(context) {
         val base=Color.parseColor(prefs["shell"]?:shells.first())
         val u=unit
         shade(RectF(0f,0f,width.toFloat(),height-u*.018f),base,u*.065f,false)
+        if(prefs["finish"]=="2"||base==Color.parseColor(shells.last())){
+            p.color=0x33ffffff
+            for(i in 0..6){
+                val inset=u*(.09f+i*.016f)
+                c.drawRoundRect(inset,inset,width-inset,height-inset,u*.03f,u*.03f,p.apply{style=Paint.Style.STROKE;strokeWidth=2f})
+            }
+            p.style=Paint.Style.FILL
+        }
         shade(RectF(width*.31f,0f,width*.69f,u*.073f),base,u*.015f,false)
         if(prefs["hide"]!="1"||onMove!=null){
             val style=prefs["pad"]?:"0"
@@ -70,7 +93,7 @@ class Pad(context:Context):View(context) {
             for(i in labels.indices){
                 if(i in 4..7 && style=="2")continue
                 val r=rect(i)
-                val down=keys and (1 shl i)!=0 || i==11&&active
+                val down=(keys or held) and (1 shl i)!=0 || i==11&&active
                 if(down)r.offset(0f,u*.01f)
                 val col=if(i==11&&active)0xff08785f.toInt() else Color.parseColor(prefs["color$i"]?:prefs["button"]?:"#343243")
                 val alpha=(255*number("alpha$i",1f)).toInt()
@@ -83,11 +106,11 @@ class Pad(context:Context):View(context) {
         }
         canvasRef=null
     }
-    fun release(){keys=0;dx=0f;dy=0f;onKeys(0);invalidate()}
+    fun release(){removeCallbacks(lockPress);held=0;keys=0;dx=0f;dy=0f;onKeys(0);invalidate()}
     override fun onTouchEvent(e:MotionEvent):Boolean{
         if(onMove!=null){
             if(e.actionMasked==0)drag=labels.indices.firstOrNull{rect(it).contains(e.x,e.y)}?:-1
-            if(drag>=0&&e.actionMasked==2)onMove!!(drag,(e.x/width).coerceIn(.1f,.9f),(e.y/height).coerceIn(.1f,.9f))
+            if(drag>=0&&e.actionMasked==2){parent.requestDisallowInterceptTouchEvent(true);onMove!!(drag,(e.x/width).coerceIn(.1f,.9f),(e.y/height).coerceIn(.1f,.9f))}
             return true
         }
         if(e.actionMasked==MotionEvent.ACTION_CANCEL){release();return true}
@@ -107,14 +130,23 @@ class Pad(context:Context):View(context) {
             }
         }
         val added=next and keys.inv()
-        keys=next;onKeys(keys and 1023)
+        if(next!=keys){
+            removeCallbacks(lockPress)
+            held=held and added.inv()
+            if(next and 1023!=0&&prefs["hold"]=="1")postDelayed(lockPress,650)
+        }
+        val changing=keys and 240!=0&&prefs["pad"]=="2"
+        keys=next;onKeys((keys or held) and 1023)
         if(added and 2048!=0)onAction(11)
         if(added and 1024!=0)onAction(10)
+        if(added!=0&&(!changing||prefs["stickBuzz"]!="0"||added and 240.inv()!=0))buzz()
+        invalidate();return true
+    }
+    private fun buzz(){
         val now=SystemClock.elapsedRealtime()
-        if(added!=0&&prefs["buzz"]!="0"&&now-pulse>40){
+        if(prefs["buzz"]!="0"&&now-pulse>40){
             pulse=now
             vibrator.vibrate(VibrationEffect.createOneShot(number("ms",12f).toLong(),if(vibrator.hasAmplitudeControl())number("power",95f).toInt() else -1))
         }
-        invalidate();return true
     }
 }

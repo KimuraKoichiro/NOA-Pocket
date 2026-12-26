@@ -87,6 +87,7 @@ class MainActivity:ComponentActivity(),InputManager.InputDeviceListener {
     override fun onCreate(state:Bundle?){
         super.onCreate(state)
         inputs.registerInputDeviceListener(this,null)
+        inputName=inputs.inputDeviceIds.toList().mapNotNull{inputs.getInputDevice(it)}.firstOrNull{it.supportsSource(InputDevice.SOURCE_GAMEPAD)}?.name.orEmpty()
         engine.submit{refresh(null){pages=listOf(if(global["setup"]=="1")1 else 38);busy=false}}
         setContent{App()}
     }
@@ -153,7 +154,12 @@ class MainActivity:ComponentActivity(),InputManager.InputDeviceListener {
         }
     }
     private fun quit()=work{
+        val game=Game(engine.game!!.dir)
+        val version=engine.vault!!
         engine.close()
+        try{writeAlongside(game,version)}catch(e:Exception){
+            ui{message(l("内部保存済み。外部書き出し失敗","Saved internally. External export failed")+" · "+e.message)}
+        }
         refresh{recording=false;running=false;pages=listOf(1,3)}
     }
     private fun toggle(){fast=!fast;engine.turbo=fast}
@@ -180,7 +186,7 @@ class MainActivity:ComponentActivity(),InputManager.InputDeviceListener {
         }
         return super.dispatchGenericMotionEvent(e)
     }
-    override fun onInputDeviceChanged(i:Int){engine.external=0;inputName=inputs.getInputDevice(i)?.name.orEmpty()}
+    override fun onInputDeviceChanged(i:Int){engine.external=0;inputName=inputs.getInputDevice(i)?.takeIf{it.supportsSource(InputDevice.SOURCE_GAMEPAD)}?.name.orEmpty()}
     override fun onInputDeviceAdded(i:Int)=onInputDeviceChanged(i)
     override fun onInputDeviceRemoved(i:Int){engine.external=0;inputName=""}
     private fun read(uri:Uri,max:Int):ByteArray=contentResolver.openInputStream(uri)!!.use{
@@ -209,10 +215,49 @@ class MainActivity:ComponentActivity(),InputManager.InputDeviceListener {
             }
         }
     }
+    private fun writeAlongside(g:Game,v:Vault){
+        val cfg=global+g.info
+        if(cfg["alongside"]!="1")return
+        val bytes=v.read()
+        if(bytes.isEmpty())return
+        val uri=Uri.parse(g.info.getValue("tree"))
+        val parent=DocumentFile.fromTreeUri(this,uri)!!
+        val filename=v.meta.getValue("file")
+        val original=parent.findFile(filename)?:error("ROM folder / $filename")
+        check(read(original.uri,33554432).sha()==v.meta["sha"])
+        val prefix=filename.dropLast(4)
+        val types=if(cfg["both"]=="0")listOf(cfg["format"]?:"sav")else listOf("sav","srm")
+        for(ext in types){
+            val base="$prefix.$ext"
+            val old=parent.findFile(base)
+            if(old!=null&&read(old.uri,131072).contentEquals(bytes))continue
+            val name=if(old==null)base else "$prefix.NOA-${bytes.sha().take(16)}.$ext"
+            val prior=parent.findFile(name)
+            if(prior!=null){check(read(prior.uri,131072).contentEquals(bytes));continue}
+            val dest=checkNotNull(parent.createFile("application/octet-stream",name))
+            check(dest.uri!=original.uri && dest.uri!=old?.uri)
+            check(contentResolver.openInputStream(dest.uri)!!.use{it.read()} == -1)
+            contentResolver.openOutputStream(dest.uri,"w")!!.use{it.write(bytes)}
+            check(read(dest.uri,131072).contentEquals(bytes))
+        }
+    }
+    private fun imports(g:Game)=g.dir.resolve("imports").listFiles().orEmpty().filter{it.resolve("label").isFile}.map{
+        it.resolve("label").readText() to it.resolve("raw").readBytes()
+    }
     private fun choose(mode:String){pickerAction=mode;pick.launch(arrayOf(if(mode=="image")"image/*" else "*/*"))}
     private val tree=registerForActivityResult(OpenDocumentTree()){uri->
         if(uri!=null){
-            contentResolver.takePersistableUriPermission(uri,Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            try{
+                val grant=Intent.FLAG_GRANT_READ_URI_PERMISSION
+                contentResolver.takePersistableUriPermission(uri,if(folderAction=="publish")grant or Intent.FLAG_GRANT_WRITE_URI_PERMISSION else grant)
+            }catch(e:SecurityException){message(e.toString());return@registerForActivityResult}
+            if(folderAction=="publish"){
+                set("tree",uri.toString());set("alongside","1")
+                val game=selected!!
+                work{writeAlongside(game,game.current)}
+                return@registerForActivityResult
+            }
+            if(folderAction=="project")set("alongside","0")
             set("tree",uri.toString(),folderAction=="library")
             scan(uri,if(folderAction=="library")null else selected)
         }
@@ -233,19 +278,31 @@ class MainActivity:ComponentActivity(),InputManager.InputDeviceListener {
     private fun importRom(file:DocumentFile,target:Game?,siblings:Array<DocumentFile> = emptyArray()){
         val bytes=read(file.uri,33554432)
         val name=file.name!!
-        val (base,version)=identify(name)
+        val (base,detected)=identify(name)
+        val version=target?.info?.get("rule")?.let{versionFromRule(name,it)?:"?"}?:detected
         val meta=inspect(name,bytes)+mapOf("uri" to file.uri.toString(),"version" to version)
         val games=lib.games()
-        if(games.any{g->g.versions().any{it.meta["sha"]==meta["sha"]}})return
-        val known=target?:games.find{it.info["base"]==base}
+        val existing=games.find{g->g.versions().any{it.meta["sha"]==meta["sha"]}}
+        if(existing!=null&&siblings.isEmpty())return
+        val known=existing?:target?:games.find{it.info["base"]==base}
         val game=known?:Game(lib.root.resolve(uid()))
         val v=game.add(bytes,meta)
-        if(known==null){
-            val g=game.change("active" to v.dir.name,"title" to base,"base" to base)
+        if(known==null||existing!=null){
+            val g=existing?:game.change("active" to v.dir.name,"title" to base,"base" to base)
+            if("cover" !in g.info){
+                val cover=siblings.firstOrNull{it.name?.substringBeforeLast('.') in listOf(base,name.dropLast(4))&&it.name?.substringAfterLast('.')?.lowercase() in listOf("png","jpg","webp")}
+                if(cover!=null)runCatching{
+                    val image=read(cover.uri,8000000)
+                    val opts=BitmapFactory.Options().apply{inJustDecodeBounds=true}
+                    BitmapFactory.decodeByteArray(image,0,image.size,opts)
+                    require(opts.outWidth in 1..4096&&opts.outHeight in 1..4096)
+                    g.dir.resolve("cover").publish(image);g.change("cover" to uid())
+                }
+            }
             val saves=siblings.filter{f->f.name?.substringBeforeLast('.') in listOf(base,name.dropLast(4))&&f.name?.substringAfterLast('.')?.lowercase() in listOf("sav","srm")}
             for(f in saves){
                 val data=read(f.uri,131072)
-                val dest=g.dir.resolve("imports").resolve(uid())
+                val dest=g.dir.resolve("imports").resolve(data.sha())
                 dest.resolve("raw").publish(data)
                 dest.resolve("label").publish("${f.name} · ${Date(f.lastModified())}".toByteArray())
             }
@@ -364,7 +421,7 @@ class MainActivity:ComponentActivity(),InputManager.InputDeviceListener {
         }
     }
     @Composable private fun Controls(edit:Boolean=false){
-        val cfg=prefs
+        val cfg=if(!edit&&prefs["autoHide"]=="1"&&inputName.isNotEmpty())prefs+("hide" to "1") else prefs
         AndroidView(factory={Pad(it)},modifier=Modifier.fillMaxSize(),update={pad->
             pad.prefs=cfg;pad.active=fast
             pad.onKeys={engine.touch=it}
@@ -405,9 +462,13 @@ class MainActivity:ComponentActivity(),InputManager.InputDeviceListener {
                 flag("both",l("両形式で保存","Save both"),true)
                 cycle("interval",l("自動保存（秒）","Auto state (s)"),listOf("60","120","300","30"),listOf("60","120","300","30"))
                 if(g!=null&&!running){
+                    Action(l("ROMと同じフォルダへ終了時に書き出す","Export beside ROM on quit")){
+                        ask(l("現在のROMを含むフォルダを選択してください。既存の異なるセーブは保持し、別名で保存します。","Choose the current ROM folder. Different existing saves are kept and new files use a hash suffix.")){folder("publish")}
+                    }
+                    if(g.info["alongside"]=="1")Action(l("外部保存を停止","Stop external writes")){set("alongside","0")}
                     Action(l("取り込み","Import")){choose("save")}
                     load(g.id,{
-                        g.dir.resolve("imports").listFiles().orEmpty().map{it.resolve("label").readText() to it.resolve("raw").readBytes()}
+                        imports(g)
                     }){list->if(list.isNotEmpty())Action(l("検出したセーブ","Detected saves")){work{resolve(g,list)}}}
                     listOf("sav","srm").forEach{Action("Export .$it"){send(it,g.title+"."+it)}}
                     load(g.info,{g.current.saves()}){list->list.forEach{folder->
@@ -484,7 +545,7 @@ class MainActivity:ComponentActivity(),InputManager.InputDeviceListener {
             }
             44->{
                 Text("NOA Pocket "+BuildConfig.VERSION_NAME+"\nmGBA 0.10.5 · © Jeffrey Pfau · MPL 2.0\nhttps://github.com/mgba-emu/mgba/tree/0.10.5")
-                load(Unit,{assets.open("MPL.txt").bufferedReader().use{it.readText()}}){Text(it)}
+                load(Unit,{listOf("THIRD_PARTY_NOTICES","MPL.txt","inih.txt","LGPL-2.1","Apache-2.0").map{name->assets.open(name).bufferedReader().use{it.readText()}}}){docs->docs.forEach{doc->doc.chunked(3000).forEach{Text(it)}}}
             }
             else->if(g!=null)GamePage(g)
         }
@@ -508,6 +569,12 @@ class MainActivity:ComponentActivity(),InputManager.InputDeviceListener {
             }
             4->links(17,18,19,20,21,22,23,24,15)
             5->{
+                load(g.info,{if(v.saves().isEmpty())imports(g)else emptyList()}){sources->
+                    if(sources.isNotEmpty()){
+                        Text(l("既存のセーブを検出しました。通常起動前に内容を確認してください。","Saves found. Review before starting fresh."))
+                        Action(title(16)){work{resolve(g,sources)}}
+                    }
+                }
                 load(v.dir,{v.dir.resolve("slot0").exists()}){if(it)Action(l("続きから","Continue")){launch(g,true)}}
                 Action(l("通常起動","Boot ROM")){launch(g)}
                 links(15)
@@ -521,6 +588,7 @@ class MainActivity:ComponentActivity(),InputManager.InputDeviceListener {
             }
             10->{
                 Action("+ ROM"){choose("update")}
+                field(l("命名規則","Naming rule"),g.info["rule"]?:"{game}_{version}.gba"){value->runCatching{versionFromRule("test.gba",value);set("rule",value)}.onFailure{message("{game}_{version}.gba")}}
                 Action(l("プロジェクトフォルダ","Project folder")){folder("project")}
                 g.info["tree"]?.let{Action(l("更新を確認","Scan for updates")){scan(Uri.parse(it),g)}}
                 load(games to busy,{g.versions().map{it to it.meta}}){list->list.forEach{(item,m)->
@@ -601,6 +669,7 @@ class MainActivity:ComponentActivity(),InputManager.InputDeviceListener {
             17,18->{
                 Box(Modifier.fillMaxWidth().height(280.dp)){Controls(true)}
                 if(page==17){
+                    cycle("finish",l("質感","Finish"),l("光沢|マット|半透明風","Gloss|Matte|Translucent").split("|"))
                     val names=l("パールピンク|プラチナシルバー|ブラック|ブルー|レッド|パープル|ホワイト|ミントグリーン|ゴールド|クリアパープル","Pearl pink|Platinum|Black|Blue|Red|Purple|White|Mint|Gold|Clear purple").split("|")
                     shells.forEachIndexed{i,s->Action(names[i]+"   "+s){set("shell",s)}}
                     listOf("shell","button").forEach{k->field("$k #RRGGBB"){if(it.matches(Regex("#[a-fA-F0-9]{6}")))set(k,it)else message("#RRGGBB")}}
@@ -627,11 +696,15 @@ class MainActivity:ComponentActivity(),InputManager.InputDeviceListener {
                 flag("buzz",l("振動","Haptics"),true)
                 range("power",l("強さ","Strength"),95f,1f..255f)
                 range("ms","ms",12f,5f..50f)
+                flag("stickBuzz",l("スティック方向変更時の振動","Vibrate on direction change"),true)
+                flag("hold",l("長押し固定・再タップで解除","Hold to lock, tap to release"))
+                flag("longBuzz",l("固定時の振動","Vibrate on lock"))
                 flag("fire",l("連射 A/B","Rapid A/B"))
                 cycle("rate","Frames",listOf("3","2","4","6"),listOf("3","2","4","6"))
                 flag("hide",l("仮想ボタンを隠す","Hide touch controls"))
             }
             20->{
+                flag("autoHide",l("接続時に画面ボタンを隠す","Hide touch controls on connect"))
                 Text(inputName)
                 inputs.inputDeviceIds.toList().mapNotNull{inputs.getInputDevice(it)}.filter{it.supportsSource(InputDevice.SOURCE_GAMEPAD)}.forEach{Text(it.name)}
                 labels.forEachIndexed{i,k->Action(if(learn==i)l("キーを押す","Press key")else k){learn=i}}
@@ -643,7 +716,7 @@ class MainActivity:ComponentActivity(),InputManager.InputDeviceListener {
                 links(23)
             }
             22->{
-                cycle("filter",l("拡大","Scaling"),listOf("Nearest","Bilinear"))
+                cycle("filter",l("拡大","Scaling"),listOf("Nearest","Bilinear","Scale2x","Scale2x + Bilinear"))
                 cycle("lcd","LCD",listOf("Off","Grid","Scanlines"))
                 flag("fps","FPS")
             }
@@ -652,6 +725,7 @@ class MainActivity:ComponentActivity(),InputManager.InputDeviceListener {
                 cycle("fastAudio","TURBO ≤ 2×",l("ミュート|倍速|音程維持","Mute|Speed|Preserve pitch").split("|"))
             }
             24->{
+                flag("low",l("低遅延オーディオ","Low-latency audio"),true)
                 flag("auto",l("倍速時自動スキップ","Auto skip in turbo"),true)
                 cycle("skip",l("描画スキップ","Skip frames"),(0..5).map{it.toString()},(0..5).map{it.toString()})
             }

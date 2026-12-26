@@ -4,6 +4,7 @@ import org.junit.Assert.*
 import java.nio.file.Files
 class VersionTest{
  @Test fun versions(){
+    assertEquals("2.3_D9",versionFromRule("Test-v2.3-r9.gba","{game}-v{version}-r{revision}.gba"))
     assertEquals("2.1.5_D4",identify("Game_v2.1.5_D4.gba").second)
     assertTrue(compareVersions("2.10","2.9")!!>0)
     assertNull(compareVersions("?","1"))
