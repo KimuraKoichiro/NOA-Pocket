@@ -25,6 +25,7 @@ class ScreenRunner:Instrumentation(){
                 0xe3a00406.toInt(),0xe59f1014.toInt(),0xe59f2014.toInt(),
                 0xe4913004.toInt(),0xe4803004.toInt(),0xe2522001.toInt(),0x1afffffb,0xeafffffe.toInt(),
                 0x08000400,19200))buf.putInt(i)
+            Tone.install(buf,236)
             // Original mode 3 test scene. ARM copies the ROM framebuffer to VRAM.
             buf.position(1024)
             for(y in 0 until 160)for(x in 0 until 240){
@@ -148,6 +149,31 @@ class ScreenRunner:Instrumentation(){
                     check(engine.turbo==(it==0))
                 }
             }
+            // Exercise the live mGBA -> converter -> AudioTrack path, including
+            // transitions. Discard pending samples from the previous mode first.
+            fun mode(setting:String,turbo:Boolean){
+                engine.worker.submit{
+                    engine.options=initial+mapOf("speed" to "16","fastAudio" to setting)
+                    engine.turbo=turbo
+                }.get(5,TimeUnit.SECONDS)
+                Thread.sleep(300)
+                val before=engine.audioSignalFrames
+                if(turbo&&setting=="0"){
+                    Thread.sleep(300)
+                    check(before==engine.audioSignalFrames){"TURBO mute still writing"}
+                }else{
+                    val deadline=android.os.SystemClock.elapsedRealtime()+5000
+                    while(engine.audioSignalFrames-before<4800&&android.os.SystemClock.elapsedRealtime()<deadline){
+                        Thread.sleep(50)
+                    }
+                    check(engine.audioSignalFrames-before>=4800){"No audio: speed=16 mode=$setting turbo=$turbo"}
+                }
+            }
+            mode("2",true)
+            mode("0",true)
+            mode("1",true)
+            mode("0",false)
+            result.putString("audio","16x pitch, mute, speed and 1x resume PASS")
             engine.worker.submit{engine.pause()}.get(10,TimeUnit.SECONDS)
             check(engine.frames>10)
             for(n in listOf(7,14,25,28,29,30,32))show(n)

@@ -37,39 +37,93 @@ class Display(context:Context):View(context){
         }
     }
 }
-class Sound(private val low:Boolean) {
-    private val output=Executors.newSingleThreadExecutor()
-    private val buffers=ArrayBlockingQueue<ShortArray>(4)
-    @Volatile private var running=true
-    @Volatile var volume=.75f
-    @Volatile var speed=1f
-    @Volatile var pitch=false
-    init{
-        output.execute{
-            val track=AudioTrack.Builder()
-                .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_GAME).build())
-                .setAudioFormat(AudioFormat.Builder().setSampleRate(48000).setEncoding(AudioFormat.ENCODING_PCM_16BIT).setChannelMask(AudioFormat.CHANNEL_OUT_STEREO).build())
-                .setBufferSizeInBytes(max(if(low)8192 else 16384,AudioTrack.getMinBufferSize(48000,12,2)))
-                .setPerformanceMode(if(low)AudioTrack.PERFORMANCE_MODE_LOW_LATENCY else AudioTrack.PERFORMANCE_MODE_NONE).build()
-            try{
-                track.play()
-                var last=1f to false
-                while(running){
-                    val data=buffers.poll(50,TimeUnit.MILLISECONDS)?:continue
-                    val params=speed to pitch
-                    if(last!=params){
-                        runCatching{track.playbackParams=PlaybackParams().setSpeed(params.first).setPitch(if(params.second)1f else params.first)}
-                        last=params
-                    }
-                    track.setVolume(volume)
-                    track.write(data,0,data.size)
-                }
-            }finally{track.release()}
-        }
+internal class Sound(low:Boolean, private val onError:(Throwable)->Unit) {
+    private class Packet {
+        val data=ShortArray(4096)
+        var count=0
+        var rate=1.0
+        var setting:String?=null
+        var volume=1f
     }
-    fun push(data:ShortArray,n:Int){if(n>0&&buffers.remainingCapacity()>0)buffers.offer(data.copyOf(n))}
-    fun stop(){running=false;output.shutdown()}
+    // Reuse packets: at 16x the core produces nearly 960 chunks per second.
+    private val free=ArrayBlockingQueue<Packet>(48).apply{repeat(48){add(Packet())}}
+    private val ready=ArrayBlockingQueue<Packet>(48)
+    private val pace=AudioPace()
+    @Volatile private var running=true
+    @Volatile var signalFramesWritten=0L
+        private set
+    private var previousMode:String?=null
+    private var previousSpeed=1.0
+
+    init {
+        Thread({
+            try{play(low)}
+            catch(e:Exception){if(running)onError(e)}
+            finally{running=false}
+        },"NOA audio").start()
+    }
+
+    private fun play(low:Boolean){
+        val track=AudioTrack.Builder()
+            .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_GAME).build())
+            .setAudioFormat(AudioFormat.Builder().setSampleRate(48000).setEncoding(AudioFormat.ENCODING_PCM_16BIT).setChannelMask(AudioFormat.CHANNEL_OUT_STEREO).build())
+            .setBufferSizeInBytes(max(if(low)8192 else 16384,AudioTrack.getMinBufferSize(48000,12,2)))
+            .setPerformanceMode(if(low)AudioTrack.PERFORMANCE_MODE_LOW_LATENCY else AudioTrack.PERFORMANCE_MODE_NONE).build()
+        try{
+            val converter=TurboPcm { data,n->
+                var offset=0
+                while(running&&offset<n){
+                    val count=track.write(data,offset,n-offset,AudioTrack.WRITE_BLOCKING)
+                    check(count>0){"AudioTrack.write: $count"}
+                    offset+=count
+                    if(BuildConfig.DEBUG){
+                        for(i in offset-count until offset){
+                            if(data[i].toInt()!=0){
+                                signalFramesWritten+=count/2
+                                break
+                            }
+                        }
+                    }
+                }
+            }
+            track.play()
+            var volume=-1f
+            while(running){
+                val packet=ready.poll(50,TimeUnit.MILLISECONDS)?:continue
+                try{
+                    if(volume!=packet.volume){
+                        volume=packet.volume
+                        track.setVolume(volume)
+                    }
+                    converter.process(packet.data,packet.count,packet.rate,packet.setting)
+                }finally{free.add(packet)}
+            }
+        }finally{track.release()}
+    }
+
+    fun push(data:ShortArray,n:Int,speed:Double,setting:String?,volume:Float){
+        if(!running||n==0)return
+        val changed=previousMode!=setting||previousSpeed!=speed
+        if(changed){
+            while(true)free.add(ready.poll()?:break)
+            previousMode=setting
+            previousSpeed=speed
+        }
+        val rate=pace.update(speed,n/2,System.nanoTime())
+        val muted=speed>1.0&&setting=="0"
+        if(muted&&!changed)return
+        val packet=free.poll()?:ready.poll()?:return
+        packet.rate=rate
+        packet.volume=volume
+        packet.setting=setting
+        packet.count=if(muted)0 else n
+        data.copyInto(packet.data,0,0,packet.count)
+        ready.add(packet)
+    }
+    fun stop(){running=false}
 }
+
+private fun Options.turboRate()=this["speed"]?.toDoubleOrNull()?.takeIf{it in 1.01..16.0}?:2.0
 
 // All native calls, disk transactions and state transitions use the same worker.
 class Engine(val error:(Throwable)->Unit){
@@ -93,6 +147,7 @@ class Engine(val error:(Throwable)->Unit){
         r?.finish()
     }
     private var audio:Sound?=null
+    val audioSignalFrames get()=audio?.signalFramesWritten?:0L
     private val pixels=IntArray(38400)
     private val pcm=ShortArray(4096)
     private var task:ScheduledFuture<*>?=null
@@ -120,7 +175,7 @@ class Engine(val error:(Throwable)->Unit){
         if(handle==0L||start!=0L)return
         start=System.nanoTime()
         next=start;measure=start;measured=frames
-        audio=Sound(options["low"]!="0")
+        audio=Sound(options["low"]!="0",error)
         schedule(0)
     }
     private fun schedule(delay:Long){
@@ -128,7 +183,7 @@ class Engine(val error:(Throwable)->Unit){
             try{
                 step()
                 val now=System.nanoTime()
-                val speed=if(turbo)options["speed"]?.toDoubleOrNull()?:2.0 else 1.0
+                val speed=if(turbo)options.turboRate() else 1.0
                 next=max(now-50000000,next+(16742706/speed).toLong())
                 if(now-measure>=1000000000L){
                     val fps=(frames-measured)*1e9/(now-measure)
@@ -144,7 +199,7 @@ class Engine(val error:(Throwable)->Unit){
     fun step(){
         check(handle!=0L)
         val o=options
-        val speed=if(turbo)o["speed"]?.toFloatOrNull()?:2f else 1f
+        val speed=if(turbo)o.turboRate() else 1.0
         val late=start!=0L&&System.nanoTime()-next>8000000L
         val adaptive=if(o["auto"]!="0")max(speed.toInt()-1,if(late)1 else 0)else 0
         val skip=max(o["skip"]?.toIntOrNull()?:0,adaptive)
@@ -155,13 +210,7 @@ class Engine(val error:(Throwable)->Unit){
         val n=core.frame(handle,mask,if(draw)pixels else null,pcm)
         if(draw)screen?.present(pixels)
         recorder?.frame(pixels,pcm,n)
-        if(speed==1f||speed<=2f&&o["fastAudio"] in listOf("1","2")){
-            audio?.apply{
-                volume=o["volume"]?.toFloatOrNull()?:.75f
-                this.speed=speed;pitch=o["fastAudio"]=="2"
-                push(pcm,n)
-            }
-        }
+        audio?.push(pcm,n,speed,o["fastAudio"],o["volume"]?.toFloatOrNull()?:.75f)
         frames++
     }
     fun battery(){

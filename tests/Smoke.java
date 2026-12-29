@@ -12,6 +12,7 @@ public class Smoke {
   rom.position(192);
   for(int n:new int[]{0xe3a00301,0xe3a01b01,0xe3811003,0xe1c010b0,
       0xe3a00406,0xe3a0101f,0xe1c010b0,0xeafffffe})rom.putInt(n);
+  Tone.install(rom,220);
   Path p=Files.createTempFile("noa",".gba");
   Files.write(p,rom.array());
   Core c=new Mgba();
@@ -24,6 +25,10 @@ public class Smoke {
   for(int i=0;i<600;i++)count+=c.frame(h,i&1,pix,pcm);
   System.out.printf("600 frames %.2f ms, samples %d, pixel %08x%n",(System.nanoTime()-start)/1e6,count,pix[0]);
   assert count>900000 && (pix[0]&0xf80000)==0xf80000;
+  int peak=0;
+  for(short sample:pcm)peak=Math.max(peak,Math.abs((int)sample));
+  System.out.println("Square wave peak: "+peak);
+  assert peak>100;
   assert Arrays.equals(c.snapshot(h,false),save);
   c.write(h,1,25,1);
   byte[] state=c.snapshot(h,true);

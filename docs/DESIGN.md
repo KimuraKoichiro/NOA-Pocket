@@ -31,3 +31,7 @@ Driveは任意。Google Identity AuthorizationClientでdrive.appdataのみを要
 [Androidの動的コード読み込み指針](https://developer.android.com/privacy-and-security/risks/dynamic-code-loading)を参照。配布用コアの独立した署名鍵・信頼済みマニフェスト・復旧経路がないため、APK同梱方式を採用した。外部.soはロードしない。コアの個別更新とロールバックは提供しない。アプリ更新は指定のGitHub Releasesだけを使用し、SHA256SUMS、ABI、パッケージ名、バージョン、インストール済み署名の一致を確認してAndroidインストーラーに渡す。ROM探索とは独立している。
 
 参考資料 [mGBAソース](https://github.com/mgba-emu/mgba/tree/0.10.5) ・ [Google認可](https://developer.android.com/identity/authorization) ・ [Driveアプリデータ](https://developers.google.com/drive/api/guides/appdata)
+
+## R22 TURBO音声（0.1.2）
+
+Androidの端末依存の高速再生設定を使わず、48 kHzのステレオPCMをソフトウェアで短縮する。「倍速」は区間平均によるリサンプリングで音程も上がる。「音程維持」は約10 msごとに左右共通の波形近似点を選び、3 ms重ねてつなぐ。16倍では音の一部を省くため短い効果音が欠けることがある。コアの生成ペースが目標を下回る場合は約100 msごとの実測で音声の圧縮率を下げる。通常時と録画用のPCMは変換しない。保存済みの値は0がミュート、1が倍速、2が音程維持。未設定時の既定値は2。

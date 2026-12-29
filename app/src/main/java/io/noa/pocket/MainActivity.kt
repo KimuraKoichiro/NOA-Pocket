@@ -770,7 +770,9 @@ class MainActivity:ComponentActivity(),InputManager.InputDeviceListener {
             }
             23->{
                 range("volume",l("音量","Volume"),.75f,0f..1f)
-                cycle("fastAudio","TURBO ≤ 2×",l("ミュート|倍速|音程維持","Mute|Speed|Preserve pitch").split("|"))
+                cycle("fastAudio","TURBO",l("音程維持|倍速|ミュート","Preserve pitch|Speed|Mute").split("|"),listOf("2","1","0"))
+                Text(l("16倍まで対応。高倍率では音程維持がおすすめです。","Up to 16×. Use Preserve pitch at high speeds."))
+                if(selected!=null)Text(l("このゲームの設定が優先されます。","Game settings override the global setting."))
             }
             24->{
                 flag("low",l("低遅延オーディオ","Low-latency audio"),true)
