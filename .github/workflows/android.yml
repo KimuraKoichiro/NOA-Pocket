@@ -11,7 +11,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        api: [34, 35]
+        include:
+          - api: 34
+            profile: pixel_6
+          - api: 35
+            profile: pixel_6
+          - api: 35
+            profile: pixel_2
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -30,7 +36,7 @@ jobs:
       - run: scripts/dist.sh
       - uses: actions/upload-artifact@v4
         with:
-          name: NOA-Pocket-debug-api-${{ matrix.api }}
+          name: NOA-Pocket-debug-api-${{ matrix.api }}-${{ matrix.profile }}
           path: dist/
       - name: Enable KVM
         run: |
@@ -41,12 +47,12 @@ jobs:
         with:
           api-level: ${{ matrix.api }}
           arch: x86_64
-          profile: pixel_6
+          profile: ${{ matrix.profile }}
           script: scripts/screens.sh
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: screens-api-${{ matrix.api }}
+          name: screens-api-${{ matrix.api }}-${{ matrix.profile }}
           path: shots/
       - run: test ! -d vendor/mgba || ./gradlew lintDebug
         if: always()
