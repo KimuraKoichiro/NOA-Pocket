@@ -29,7 +29,7 @@ JAVA_HOMEとANDROID_HOMEを事前に設定する。Android Studioから実行す
 |T06|BackupTestで中断ZIP拒否、確認前の現行保持、切り替えと復帰を確認|1件合格|
 |T07|ScaleTestで境界と隅の画素を確認|1件合格|
 |T08|scripts/dist.shで署名・16 KiB zipalign・対象libnoa.so・SHA-256を各APKで確認|3種類合格|
-|T09|初期状態のAPI 34 x86_64エミュレーターに対してscripts/screens.shを実行。合成した自作ROMとセーブから全44画面を直接表示。ゲームの2点の画素差、A→Bスライドと解除、TURBOの2回タップも検査。shotsにPNG44枚、statusにNOA_SCREEN_OKが必要|GitHub Actionsで実行。全経路の遷移、全項目のタップや全言語の検証を含まない|
+|T09|初期状態のAPI 34・35 x86_64エミュレーターに対してscripts/screens.shを実行。合成した自作ROMとセーブから全44画面を直接表示。ゲームの2点の画素差、A→Bスライドと解除、TURBOの2回タップも検査。shotsにUI番号付きのPNG44枚、statusにNOA_SCREEN_OKが必要|GitHub Actionsで実行。全経路の遷移、全項目のタップや全言語の検証を含まない|
 |T10|Galaxy S25 Ultraと別端末で音声、RTC、振動、複数指、USBとBluetooth切断、録画の再生、発熱、電力、持続FPS、入力遅延を測定|未実施|
 |T11|実機で保存中のプロセス終了、容量枯渇、プロバイダー失敗、権限剥奪、異種セーブ、RetroArchとの往復を確認|未実施|
 |T12|登録済みOAuthアプリで2端末の別進行とオフライン、署名の異なるAPK、ABI違い、ハッシュ不一致、正常更新を確認|未実施|
@@ -52,3 +52,5 @@ JAVA_HOMEとANDROID_HOMEを事前に設定する。Android Studioから実行す
 - [ホスト測定](results/host.txt)、[単体テスト](results/tests.txt)、[障害注入](results/recovery.txt)、[Lint](results/lint.txt)、[APK検証](results/package-check.txt)、[ローカルビルドのSHA-256](results/SHA256SUMS.txt)
 - [API 34実行とスクリーンショット取得](https://github.com/KimuraKoichiro/NOA-Pocket/actions/runs/52025549128) は b031213 を使用。後続の 9c71b56 では配布対象ABIのフィルターと配布スクリプトだけを変更した。
 - [配布対象ABIを限定したビルド](https://github.com/KimuraKoichiro/NOA-Pocket/actions/runs/52025840231) とローカルのビルドはデバッグ署名が異なる。署名をまたいで上書き更新できない。
+- [0.1.1のAndroid 14・15試験](https://github.com/KimuraKoichiro/NOA-Pocket/actions/runs/52433615427) は 979d740 を使用。アプリのライト→ダーク→ライト、ゲーム中のシルバー→暗色→シルバーの各段階でステータスバーとナビゲーションバーの表示フラグを検査。Android 14の表示は [画面一覧](SCREENS.md) を参照。ローカルデバッグAPKは [0.1.1のSHA-256](results/SHA256SUMS-0.1.1.txt) で確認できる。
+- [Android設定画面との比較](https://github.com/KimuraKoichiro/NOA-Pocket/actions/runs/52434254748) ではAndroid 15のPixel 2仮想端末で明暗とも時計と電池が読めることを確認。Pixel 6仮想端末ではアプリをインストールする前の標準設定画面でも時刻とアイコンの下端が欠けた。白飛びとは別の制約として記録する。実機での再現は未確認。

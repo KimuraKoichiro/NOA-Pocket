@@ -1,6 +1,7 @@
 # 画面一覧
 
-Android 14・x86_64・1080×2400。画像は [自作ARMプログラムと試験データ](../app/src/androidTest/java/io/noa/pocket/ScreenRunner.kt) を使って直接表示した画面です。個々の機能の検証範囲は [検証台帳](QA.md) をご覧ください。
+0.1.1 開発版・Android 14・x86_64・1080×2400。画像は [自作ARMプログラムと試験データ](../app/src/androidTest/java/io/noa/pocket/ScreenRunner.kt) を使って直接表示した画面です。個々の機能の検証範囲は [検証台帳](QA.md) をご覧ください。
+[明るい筐体](screens/UI-06.png) ／ [暗い筐体](screens/dark-shell.png) — プレイ時の通知バーは筐体の明るさに応じて文字とアイコンの色を切り替えます。
 
 
 |[UI-01](screens/UI-01.png)|[UI-02](screens/UI-02.png)|[UI-03](screens/UI-03.png)|[UI-04](screens/UI-04.png)|
