@@ -7,3 +7,4 @@ adb shell am instrument -w io.noa.pocket.test/io.noa.pocket.ScreenRunner | tee s
 adb exec-out run-as io.noa.pocket tar -C files/shots -cf - . | tar -C shots -xf -
 grep NOA_SCREEN_OK shots/status.txt
 test "$(find shots -name '*.png' | wc -l)" -eq 44
+adb exec-out run-as io.noa.pocket cat files/dark-shell.png > shots/dark-shell.png

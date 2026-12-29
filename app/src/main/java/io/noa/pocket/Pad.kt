@@ -39,8 +39,8 @@ class Pad(context:Context):View(context) {
     private var drag=-1
     private var dx=0f
     private var dy=0f
-    private val points=listOf(.86f to .41f,.65f to .54f,.38f to .84f,.61f to .84f,
-        .36f to .47f,.11f to .47f,.235f to .33f,.235f to .61f,.84f to .1f,.16f to .1f,.13f to .84f,.87f to .84f)
+    private val points=listOf(.84f to .35f,.64f to .51f,.38f to .82f,.62f to .82f,
+        .38f to .44f,.11f to .44f,.245f to .29f,.245f to .59f,.81f to .10f,.19f to .10f,.13f to .82f,.87f to .82f)
     private val vibrator=context.getSystemService(VibratorManager::class.java).defaultVibrator
     private var pulse=0L
     private fun number(key:String,default:Float)=prefs[key]?.toFloatOrNull()?:default
@@ -48,8 +48,8 @@ class Pad(context:Context):View(context) {
     private fun rect(i:Int):RectF{
         val (a,b)=points[i]
         val cross=(prefs["pad"]?:"0")=="0"
-        val x=width*number("x$i",if(cross&&i in 4..5).235f+(if(i==4)1 else -1)*unit*.126f/width else a)
-        val y=height*number("y$i",if(cross&&i in 6..7).47f+(if(i==7)1 else -1)*unit*.126f/height else b)
+        val x=width*number("x$i",if(cross&&i in 4..5).245f+(if(i==4)1 else -1)*unit*.126f/width else a)
+        val y=height*number("y$i",if(cross&&i in 6..7).44f+(if(i==7)1 else -1)*unit*.126f/height else b)
         val r=unit*number("size$i",1f)
         val w=r*when(i){0,1->.094f;in 4..7->.064f;8,9->.13f;else->.098f}
         val h=when(i){0,1,in 4..7->w;else->r*.052f}
@@ -91,23 +91,21 @@ class Pad(context:Context):View(context) {
             }
             p.style=Paint.Style.FILL
         }
-        for((a,b) in listOf(.04f to .265f,.27f to .73f,.735f to .96f))
-            shade(RectF(width*a,0f,width*b,u*.056f),base,u*.012f,false)
         // Perforated speaker and inset power light.
         for(i in -2..2) for(j in -2..2)if(i*i+j*j<=5){
-            val x=width*.51f+i*u*.021f
-            val y=height*.65f+j*u*.021f
+            val x=width*.49f+i*u*.021f
+            val y=height*.64f+j*u*.021f
             p.color=0x70ffffff;c.drawCircle(x,y+u*.003f,u*.006f,p)
             p.color=0x990c0715.toInt();c.drawCircle(x,y,u*.006f,p)
         }
-        p.color=0xff35413f.toInt();c.drawCircle(width*.5f,height*.13f,u*.017f,p)
-        p.color=0xff68f5ba.toInt();c.drawCircle(width*.5f,height*.13f,u*.011f,p)
+        p.color=0xff35413f.toInt();c.drawCircle(width*.5f,height*.10f,u*.017f,p)
+        p.color=0xff68f5ba.toInt();c.drawCircle(width*.5f,height*.10f,u*.011f,p)
         if(prefs["hide"]!="1"||onMove!=null){
             val style=prefs["pad"]?:"0"
             val joined=standardCross()
-            if(joined)ring(c,width*.235f,height*.47f,u*.213f)
+            if(joined)ring(c,width*.245f,height*.44f,u*.213f)
             if(style=="2"){
-                val x=width*.235f;val y=height*.47f;val r=u*.18f
+                val x=width*.245f;val y=height*.44f;val r=u*.18f
                 shade(RectF(x-r,y-r,x+r,y+r),Color.DKGRAY,r,false)
                 val cx=x+dx*r*.45f;val cy=y+dy*r*.45f
                 shade(RectF(cx-r*.6f,cy-r*.6f,cx+r*.6f,cy+r*.6f),0xff575866.toInt(),r,false)
@@ -126,7 +124,7 @@ class Pad(context:Context):View(context) {
                 p.textSize=min(r.height()*.44f,r.width()*1.4f/labels[i].length)
                 c.drawText(labels[i],r.centerX(),r.centerY()-(p.ascent()+p.descent())/2,p)
                 if(i==7&&joined){
-                    p.color=0x660e091a;c.drawCircle(width*.235f,height*.47f,u*.039f,p)
+                    p.color=0x660e091a;c.drawCircle(width*.245f,height*.44f,u*.039f,p)
                 }
             }
         }
@@ -145,7 +143,7 @@ class Pad(context:Context):View(context) {
         for(j in 0 until e.pointerCount){
             if(e.actionMasked in listOf(1,6)&&e.actionIndex==j)continue
             val x=e.getX(j);val y=e.getY(j)
-            val a=(x-width*.235f)/(unit*.18f);val b=(y-height*.47f)/(unit*.18f)
+            val a=(x-width*.245f)/(unit*.18f);val b=(y-height*.44f)/(unit*.18f)
             if(prefs["pad"]=="2"&&hypot(a,b)<1.32f){
                 dx=a.coerceIn(-1f,1f);dy=b.coerceIn(-1f,1f)
                 next=next or direction(a,b,number("dead",.2f))

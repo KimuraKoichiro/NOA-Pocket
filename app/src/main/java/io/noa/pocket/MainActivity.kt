@@ -10,6 +10,11 @@ import android.os.*
 import android.view.*
 import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.activity.enableEdgeToEdge
+import androidx.core.view.WindowCompat
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
 import androidx.activity.compose.*
 import androidx.activity.result.contract.ActivityResultContracts.*
 import androidx.compose.foundation.*
@@ -86,6 +91,7 @@ class MainActivity:ComponentActivity(),InputManager.InputDeviceListener {
     }
     override fun onCreate(state:Bundle?){
         super.onCreate(state)
+        enableEdgeToEdge()
         inputs.registerInputDeviceListener(this,null)
         inputName=inputs.inputDeviceIds.toList().mapNotNull{inputs.getInputDevice(it)}.firstOrNull{it.supportsSource(InputDevice.SOURCE_GAMEPAD)}?.name.orEmpty()
         engine.submit{refresh(null){pages=listOf(if(global["setup"]=="1")1 else 38);busy=false}}
@@ -365,7 +371,14 @@ class MainActivity:ComponentActivity(),InputManager.InputDeviceListener {
         val dark=when(global["theme"]){"1"->false;"2"->true;else->isSystemInDarkTheme()}
         MaterialTheme(colorScheme=if(dark)darkColorScheme(primary=Color(0xffcbbaff))else lightColorScheme(primary=Color(0xff5739ae),secondaryContainer=Color(0xffede9fb))){
             BackHandler{if(!busy)back()}
-            Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).safeDrawingPadding()){
+            val barColor=if(page==6) shellColor() else MaterialTheme.colorScheme.background
+            val darkIcons=barColor.luminance() > 0.179f
+            val controller=remember(window){WindowCompat.getInsetsController(window,window.decorView)}
+            SideEffect {
+                controller.isAppearanceLightStatusBars=darkIcons
+                controller.isAppearanceLightNavigationBars=darkIcons
+            }
+            Box(Modifier.fillMaxSize().background(barColor).safeDrawingPadding()){
                 Surface(Modifier.fillMaxSize()){
                     if(page==6)Play() else Column(Modifier.fillMaxSize()){
                         Row(Modifier.fillMaxWidth().padding(16.dp),verticalAlignment=Alignment.CenterVertically){
@@ -430,20 +443,55 @@ class MainActivity:ComponentActivity(),InputManager.InputDeviceListener {
             pad.invalidate()
         })
     }
+    private fun shellColor()=Color(android.graphics.Color.parseColor(prefs["shell"]?:shells.first()))
+
     @Composable private fun Play(){
         val cfg=prefs
-        Column(Modifier.fillMaxSize().background(Color(android.graphics.Color.parseColor(cfg["shell"]?:shells.first()))),horizontalAlignment=Alignment.CenterHorizontally){
-            Box(Modifier.fillMaxWidth().padding(8.dp).background(Color(0xff181720),RoundedCornerShape(18.dp)).padding(12.dp)){
-                AndroidView(factory={Display(it)},modifier=Modifier.fillMaxWidth().aspectRatio(1.5f),update={it.filter=cfg["filter"]?:"0";it.lcd=cfg["lcd"]?:"0";engine.screen=it})
-                if(cfg["fps"]=="1"){
-                    var stats by remember{mutableStateOf("")}
-                    LaunchedEffect(Unit){while(true){delay(1000);stats=engine.speedText}}
-                    Text(stats,color=Color.White,modifier=Modifier.background(Color.Black))
+        val shell=shellColor()
+        val ink=if(shell.luminance()>.179f)Color.Black else Color.White
+        val rim=lerp(shell,Color.Black,.30f)
+        val light=lerp(shell,Color.White,if(cfg["finish"]=="1").10f else .28f)
+        val border=RoundedCornerShape(22.dp)
+        Column(Modifier.fillMaxSize().background(rim)){
+            // Matching panel heights keep the hinge centered within the safe area.
+            BoxWithConstraints(
+                Modifier.fillMaxWidth().weight(1f)
+                    .background(Brush.verticalGradient(listOf(light,shell,light,shell)),border)
+                    .border(1.dp,light,border),
+                contentAlignment=Alignment.Center
+            ){
+                val trim=minOf(maxWidth*.027f,maxHeight*.04f)
+                val lcdWidth=minOf(maxWidth*.89f,maxHeight*1.12f)
+                Column(horizontalAlignment=Alignment.CenterHorizontally){
+                    Box(Modifier.background(Color(0xff121216),RoundedCornerShape(trim*1.7f)).padding(trim)){
+                        AndroidView(factory={Display(it)},modifier=Modifier.width(lcdWidth).aspectRatio(1.5f),update={
+                            it.filter=cfg["filter"]?:"0";it.lcd=cfg["lcd"]?:"0";engine.screen=it
+                        })
+                        if(cfg["fps"]=="1"){
+                            var stats by remember{mutableStateOf("")}
+                            LaunchedEffect(Unit){while(true){delay(1000);stats=engine.speedText}}
+                            Text(stats,color=Color.White,modifier=Modifier.background(Color.Black))
+                        }
+                    }
+                    val trial=!selected?.info?.get("trial").isNullOrBlank()
+                    val legend=when{
+                        trial&&recording->"● REC   ·   "+l("仮更新中","Trial")
+                        trial->l("仮更新中","Trial")
+                        recording->"● REC"
+                        else->"NOA POCKET"
+                    }
+                    Text(legend,Modifier.padding(top=trim),color=ink.copy(alpha=if(trial||recording)1f else .65f),
+                        fontSize=13.sp,letterSpacing=if(trial)1.sp else 3.sp,fontWeight=FontWeight.Bold,maxLines=1)
                 }
             }
-            if(recording)Text("● REC",color=Color.Red)
-            if(!selected?.info?.get("trial").isNullOrBlank())Text(l("仮更新中","Trial"),color=Color.Black)
-            Box(Modifier.weight(1f)){Controls()}
+            val barrel=Brush.verticalGradient(listOf(shell,light,lerp(light,Color.White,.6f),shell,rim))
+            Row(Modifier.fillMaxWidth().height(22.dp).padding(horizontal=4.dp,vertical=1.dp),
+                horizontalArrangement=Arrangement.spacedBy(2.dp)){
+                listOf(1f,2.2f,1f).forEach{part->
+                    Spacer(Modifier.weight(part).fillMaxHeight().background(barrel,RoundedCornerShape(5.dp)))
+                }
+            }
+            Box(Modifier.fillMaxWidth().weight(1f)){Controls()}
         }
         DisposableEffect(Unit){onDispose{engine.screen=null}}
     }

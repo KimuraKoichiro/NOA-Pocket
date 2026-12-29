@@ -63,7 +63,7 @@ class ScreenRunner:Instrumentation(){
             val v=version(1);val next=version(2)
             val g=game.change("title" to "Pixel","active" to v.dir.name,"time" to "1000","last" to stamp().toString())
             v.save(ByteArray(32768))
-            lib.settings.store(mapOf("dev" to "1","lang" to "ja"))
+            lib.settings.store(mapOf("dev" to "1","lang" to "ja","theme" to "1","shell" to "#BCC5CF"))
             val zip=ByteArrayOutputStream()
             lib.pack(zip)
             val restored=lib.stage(zip.toByteArray().inputStream())
@@ -90,6 +90,22 @@ class ScreenRunner:Instrumentation(){
                 set("proposal",next);set("pending",restored)
                 set("choices",listOf("Pixel.sav" to ByteArray(32768),"Pixel.srm" to ByteArray(32768){1}))
             }
+            fun checkBar(lightBackground:Boolean){
+                waitForIdleSync()
+                Thread.sleep(200)
+                runOnMainSync{
+                    val window=app.window
+                    val bars=androidx.core.view.WindowCompat.getInsetsController(window,window.decorView)
+                    check(bars.isAppearanceLightStatusBars==lightBackground)
+                    check(bars.isAppearanceLightNavigationBars==lightBackground)
+                }
+            }
+            val initial=lib.settings.settings()
+            checkBar(true)
+            runOnMainSync{set("global",initial+("theme" to "2"))}
+            checkBar(false)
+            runOnMainSync{set("global",initial)}
+            checkBar(true)
             for(n in listOf(38,39,1,2,8,9,33,34,35,36,40,41,42,43,44))show(n)
             runOnMainSync{set("selected",g)}
             for(n in listOf(3,4,5,10,11,12,13,15,16,17,18,19,20,21,22,23,24,26,27,31,37))show(n)
@@ -102,6 +118,14 @@ class ScreenRunner:Instrumentation(){
             runOnMainSync{set("running",true)}
             engine.submit{engine.play()}
             show(6)
+            checkBar(true)
+            runOnMainSync{set("global",initial+("shell" to "#252533"))}
+            checkBar(false)
+            ctx.filesDir.resolve("dark-shell.png").outputStream().use{
+                check(uiAutomation.takeScreenshot().compress(Bitmap.CompressFormat.PNG,100,it))
+            }
+            runOnMainSync{set("global",initial)}
+            checkBar(true)
             // Send actual pointer events after capture and check the engine input.
             fun padIn(view:android.view.View):Pad? {
                 if(view is Pad)return view
@@ -116,11 +140,11 @@ class ScreenRunner:Instrumentation(){
                     pad.dispatchTouchEvent(event)
                     event.recycle()
                 }
-                press(.86f,.41f,0);check(engine.touch==1)
-                press(.65f,.54f,2);check(engine.touch==2)
-                press(.65f,.54f,1);check(engine.touch==0)
+                press(.84f,.35f,0);check(engine.touch==1)
+                press(.64f,.51f,2);check(engine.touch==2)
+                press(.64f,.51f,1);check(engine.touch==0)
                 repeat(2){
-                    press(.87f,.84f,0);press(.87f,.84f,1)
+                    press(.87f,.82f,0);press(.87f,.82f,1)
                     check(engine.turbo==(it==0))
                 }
             }
